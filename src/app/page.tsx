@@ -460,7 +460,7 @@ export default function LibraryPage() {
               setCurrentFolderId(null);
               setSearchQuery("");
             }}
-            className="flex items-center gap-2.5 text-left"
+            className="boi-pori-logo flex items-center gap-2.5 text-left"
           >
             <div
               className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-xs"
