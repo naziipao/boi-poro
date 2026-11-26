@@ -113,7 +113,7 @@ export function BookCard({
             color: "#f8fafc",
           }}
         >
-          {progressPercent > 0 ? `${progressPercent}%` : `${totalPages}p`}
+          {progressPercent > 0 ? `${progressPercent}%` : `${totalPages} pages`}
         </span>
 
         {/* Bottom reading progress bar */}
