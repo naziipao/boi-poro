@@ -125,3 +125,78 @@ select:disabled {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-secondary);
 }
+
+
+
+/* Subtle, damped spring bounce for Boi Poro logo */
+@keyframes boi-badge-bounce {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  38% {
+    transform: translateY(-2.5px) scale(1.055);
+  }
+  68% {
+    transform: translateY(0.5px) scale(0.99);
+  }
+  100% {
+    transform: translateY(-1px) scale(1.02);
+  }
+}
+
+@keyframes boi-book-tilt {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  35% {
+    transform: rotate(-5deg) scale(1.04);
+  }
+  70% {
+    transform: rotate(2deg) scale(0.99);
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes boi-title-hop {
+  0% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-2px);
+  }
+  72% {
+    transform: translateY(0.5px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+.boi-logo-group:hover .boi-logo-badge,
+.boi-logo-group.is-bouncing .boi-logo-badge {
+  animation: boi-badge-bounce 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.boi-logo-group:hover .boi-logo-icon,
+.boi-logo-group.is-bouncing .boi-logo-icon {
+  animation: boi-book-tilt 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.boi-logo-group:hover .boi-logo-title,
+.boi-logo-group.is-bouncing .boi-logo-title {
+  animation: boi-title-hop 420ms cubic-bezier(0.22, 1, 0.36, 1) 45ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boi-logo-group:hover .boi-logo-badge,
+  .boi-logo-group.is-bouncing .boi-logo-badge,
+  .boi-logo-group:hover .boi-logo-icon,
+  .boi-logo-group.is-bouncing .boi-logo-icon,
+  .boi-logo-group:hover .boi-logo-title,
+  .boi-logo-group.is-bouncing .boi-logo-title {
+    animation: none !important;
+    transform: none !important;
+  }
+}
