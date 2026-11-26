@@ -48,6 +48,7 @@ interface DrawLayerProps {
   highlights?: Highlight[];
   textAnnotations?: TextAnnotation[];
   selectedStrokeId?: string | null;
+  touchGestureLocked?: boolean;
   onSelectStroke?: (strokeId: string | null) => void;
   onCreateStroke: (payload: {
     pageNumber: number;
@@ -103,6 +104,32 @@ interface ActiveTextDraft {
   text: string;
   color: string;
   fontSize: number;
+}
+
+function getSafeDpr(cssWidth: number, cssHeight: number): number {
+  const isMobile =
+    typeof window !== "undefined" &&
+    (window.matchMedia?.("(pointer: coarse)").matches ||
+      window.innerWidth < 768);
+
+  const maxDpr = isMobile ? 2 : 2.5;
+  const maxPixels = isMobile ? 10_000_000 : 24_000_000;
+  const maxDim = isMobile ? 4096 : 8192;
+
+  let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  const area = Math.max(1, cssWidth * cssHeight);
+
+  if (area * dpr * dpr > maxPixels) {
+    dpr = Math.sqrt(maxPixels / area);
+  }
+  if (cssWidth * dpr > maxDim) {
+    dpr = Math.min(dpr, maxDim / cssWidth);
+  }
+  if (cssHeight * dpr > maxDim) {
+    dpr = Math.min(dpr, maxDim / cssHeight);
+  }
+
+  return Math.max(0.5, dpr);
 }
 
 function drawSmoothPath(
@@ -410,6 +437,7 @@ export function DrawLayer({
   strokes,
   highlights = [],
   textAnnotations = [],
+  touchGestureLocked = false,
   onSelectStroke,
   onCreateStroke,
   onUpdateStroke,
@@ -548,9 +576,13 @@ export function DrawLayer({
       const scaleFactor = width > 0 ? width / 800 : 1;
       const fontPx = item.font_size * scaleFactor;
       const estW =
-        width > 0 ? Math.min(0.85, (maxChars * fontPx * 0.58 + 12) / width) : 0.15;
+        width > 0
+          ? Math.min(0.85, (maxChars * fontPx * 0.58 + 12) / width)
+          : 0.15;
       const estH =
-        height > 0 ? Math.min(0.85, (lines.length * fontPx * 1.35 + 8) / height) : 0.04;
+        height > 0
+          ? Math.min(0.85, (lines.length * fontPx * 1.35 + 8) / height)
+          : 0.04;
       return {
         minX: item.x,
         minY: item.y,
@@ -687,7 +719,7 @@ export function DrawLayer({
     const canvas = canvasRef.current;
     if (!canvas || width <= 0 || height <= 0) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const dpr = getSafeDpr(width, height);
     canvas.width = Math.max(1, Math.floor(width * dpr));
     canvas.height = Math.max(1, Math.floor(height * dpr));
     canvas.style.width = `${width}px`;
@@ -760,6 +792,23 @@ export function DrawLayer({
   useEffect(() => {
     redrawAll();
   }, [redrawAll]);
+
+  // Cancel any in-progress 1-finger stroke if a 2-finger pinch/pan locks gestures
+  useEffect(() => {
+    if (!touchGestureLocked) return;
+    if (isDrawingRef.current) {
+      isDrawingRef.current = false;
+      pointerDownClientRef.current = null;
+      currentPointsRef.current = [];
+      marqueeStartRef.current = null;
+      setMarqueeRect(null);
+      pixelWorkingRef.current = null;
+      lastPixelPosRef.current = null;
+      pixelTouchedOriginalsRef.current.clear();
+      setEraserCursor(null);
+      redrawAll();
+    }
+  }, [touchGestureLocked, redrawAll]);
 
   // --- Inline Text Commit ---
   const commitTextDraft = useCallback(async () => {
@@ -1133,7 +1182,7 @@ export function DrawLayer({
   ]);
 
   const startDraggingGroup = (e: React.PointerEvent) => {
-    if (totalSelectedCount === 0) return;
+    if (totalSelectedCount === 0 || touchGestureLocked) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -1319,6 +1368,9 @@ export function DrawLayer({
   // --- Canvas Pointer Handlers ---
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (touchGestureLocked) return;
+    if (e.pointerType === "touch" && !e.isPrimary) return;
+
     if (
       activeTool !== "pen" &&
       activeTool !== "eraser" &&
@@ -1394,6 +1446,9 @@ export function DrawLayer({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (touchGestureLocked) return;
+    if (e.pointerType === "touch" && !e.isPrimary) return;
+
     const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
@@ -1602,10 +1657,11 @@ export function DrawLayer({
   };
 
   const isCanvasInteractive =
-    activeTool === "pen" ||
-    activeTool === "eraser" ||
-    activeTool === "lasso" ||
-    activeTool === "text";
+    !touchGestureLocked &&
+    (activeTool === "pen" ||
+      activeTool === "eraser" ||
+      activeTool === "lasso" ||
+      activeTool === "text");
 
   // Unified selection box & floating popup geometry
   const selectionGeometry = useMemo(() => {
@@ -1746,7 +1802,7 @@ export function DrawLayer({
             }}
             data-text-annotation="true"
             onPointerDown={(e) => {
-              if (activeTool === "hand") return;
+              if (activeTool === "hand" || touchGestureLocked) return;
               if (activeTool === "eraser") {
                 if (eraserMode === "stroke" && onDeleteTextAnnotation) {
                   e.stopPropagation();
@@ -1768,6 +1824,7 @@ export function DrawLayer({
               }
             }}
             onDoubleClick={(e) => {
+              if (touchGestureLocked) return;
               e.stopPropagation();
               clearAllSelections();
               syncLegacySelect([]);
@@ -1788,7 +1845,8 @@ export function DrawLayer({
               maxWidth: `${Math.max(12, 98 - item.x * 100)}%`,
               color: item.color,
               fontSize: `${fontPx}px`,
-              pointerEvents: activeTool === "hand" ? "none" : "auto",
+              pointerEvents:
+                activeTool === "hand" || touchGestureLocked ? "none" : "auto",
               cursor: "pointer",
               outline:
                 isSelected && totalSelectedCount > 1
@@ -1880,7 +1938,7 @@ export function DrawLayer({
       )}
 
       {/* Transparent SVG Hit-Layer so clicking strokes in Select mode doesn't block PDF text selection */}
-      {activeTool === "select" && strokes.length > 0 && (
+      {activeTool === "select" && !touchGestureLocked && strokes.length > 0 && (
         <svg
           width={width}
           height={height}

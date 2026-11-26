@@ -70,6 +70,7 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   transition: background-color 0.2s ease, color 0.2s ease;
+  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -89,7 +90,17 @@ select:disabled {
 
 /* =========================================
    PDF PAGE COLOR FILTERS (Used by PdfCanvas)
+   GPU-promoted to prevent white flashes during mobile pinch-zoom
    ========================================= */
+
+.pdf-page-light,
+.pdf-page-sepia,
+.pdf-page-dark,
+.pdf-page-midnight {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
 
 .pdf-page-light {
   filter: none;
@@ -126,13 +137,7 @@ select:disabled {
   background: var(--text-secondary);
 }
 
-
-
 /* =========================================
-   BOI PORI — SUBTLE CLICK BOUNCE
-   ========================================= */
-
-   /* =========================================
    BOI PORI — SUBTLE CLICK BOUNCE
    ========================================= */
 

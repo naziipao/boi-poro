@@ -1,18 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Highlighter, Undo2 } from "lucide-react";
 import { getPdfJs } from "@/lib/pdfHelper";
 import type { Highlight, HighlightRect } from "@/lib/supabase";
 import type { AppTheme, ReaderTool } from "@/store/readerStore";
 
-interface PositionedTextSpan {
+interface BaseTextSpan {
   key: string;
   str: string;
-  left: number;
-  top: number;
-  fontSize: number;
+  left1x: number;
+  top1x: number;
+  fontSize1x: number;
   scaleX: number;
   angle: number;
 }
@@ -35,6 +35,7 @@ interface TextLayerProps {
   highlightColor: string;
   highlights: Highlight[];
   searchQuery?: string;
+  touchGestureLocked?: boolean;
   onCreateHighlight: (payload: {
     pageNumber: number;
     textContent: string;
@@ -43,6 +44,12 @@ interface TextLayerProps {
   }) => Promise<void>;
   onDeleteHighlight?: (highlightId: string) => Promise<void>;
 }
+
+// Cache 1x text geometry per PDF document & page so zoom changes never re-parse or re-measure text
+const baseTextCache = new WeakMap<
+  PDFDocumentProxy,
+  Map<number, BaseTextSpan[]>
+>();
 
 function mergeLineRects(rects: HighlightRect[]): HighlightRect[] {
   if (rects.length <= 1) return rects;
@@ -84,18 +91,19 @@ export function TextLayer({
   highlightColor,
   highlights,
   searchQuery = "",
+  touchGestureLocked = false,
   onCreateHighlight,
   onDeleteHighlight,
 }: TextLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
-  const [spans, setSpans] = useState<PositionedTextSpan[]>([]);
+  const touchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [baseSpans, setBaseSpans] = useState<BaseTextSpan[]>([]);
   const [pendingSelection, setPendingSelection] =
     useState<PendingSelection | null>(null);
   const [selectedHighlightId, setSelectedHighlightId] = useState<string | null>(
     null
   );
 
-  // Clear selected highlight popover if tool changes or that highlight is removed
   useEffect(() => {
     setSelectedHighlightId(null);
     setPendingSelection(null);
@@ -111,22 +119,39 @@ export function TextLayer({
   }, [highlights, selectedHighlightId]);
 
   useEffect(() => {
+    return () => {
+      if (touchTimerRef.current) {
+        clearTimeout(touchTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Extract 1x text geometry only once per (pdfDoc, pageNumber)
+  useEffect(() => {
     let cancelled = false;
 
-    async function buildTextSpans() {
+    const docCache = baseTextCache.get(pdfDoc);
+    const cached = docCache?.get(pageNumber);
+    if (cached) {
+      setBaseSpans(cached);
+      return;
+    }
+
+    async function buildBaseTextSpans() {
+      let measureCanvas: HTMLCanvasElement | null = null;
       try {
         const pdfjs = await getPdfJs();
         const page = await pdfDoc.getPage(pageNumber);
         if (cancelled) return;
 
-        const viewport = page.getViewport({ scale });
+        const viewport = page.getViewport({ scale: 1 });
         const textContent = await page.getTextContent();
         if (cancelled) return;
 
-        const measureCanvas = document.createElement("canvas");
+        measureCanvas = document.createElement("canvas");
         const measureCtx = measureCanvas.getContext("2d");
 
-        const nextSpans: PositionedTextSpan[] = [];
+        const nextSpans: BaseTextSpan[] = [];
 
         textContent.items.forEach((rawItem, idx) => {
           if (!("str" in rawItem) || !rawItem.str) return;
@@ -136,9 +161,9 @@ export function TextLayer({
           if (fontHeight < 1) return;
 
           const angle = Math.atan2(tx[1], tx[0]);
-          const left = tx[4];
-          const top = tx[5] - fontHeight * 0.85;
-          const targetWidth = rawItem.width * scale;
+          const left1x = tx[4];
+          const top1x = tx[5] - fontHeight * 0.85;
+          const targetWidth = rawItem.width;
 
           let scaleX = 1;
           if (measureCtx && targetWidth > 0) {
@@ -152,30 +177,59 @@ export function TextLayer({
           nextSpans.push({
             key: `${pageNumber}-${idx}`,
             str: rawItem.str,
-            left,
-            top,
-            fontSize: fontHeight,
+            left1x,
+            top1x,
+            fontSize1x: fontHeight,
             scaleX,
             angle,
           });
         });
 
-        setSpans(nextSpans);
+        let mapForDoc = baseTextCache.get(pdfDoc);
+        if (!mapForDoc) {
+          mapForDoc = new Map();
+          baseTextCache.set(pdfDoc, mapForDoc);
+        }
+        mapForDoc.set(pageNumber, nextSpans);
+
+        if (!cancelled) {
+          setBaseSpans(nextSpans);
+        }
       } catch (err) {
         if (!cancelled) {
           console.warn(`Text layer error on page ${pageNumber}:`, err);
         }
+      } finally {
+        if (measureCanvas) {
+          measureCanvas.width = 0;
+          measureCanvas.height = 0;
+        }
       }
     }
 
-    buildTextSpans();
+    buildBaseTextSpans();
     return () => {
       cancelled = true;
     };
-  }, [pdfDoc, pageNumber, scale]);
+  }, [pdfDoc, pageNumber]);
+
+  // Synchronously scale cached spans during zoom (zero stutter)
+  const scaledSpans = useMemo(() => {
+    const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    return baseSpans.map((span) => ({
+      key: span.key,
+      str: span.str,
+      left: span.left1x * safeScale,
+      top: span.top1x * safeScale,
+      fontSize: span.fontSize1x * safeScale,
+      scaleX: span.scaleX,
+      angle: span.angle,
+    }));
+  }, [baseSpans, scale]);
 
   const handleInteractionEnd = useCallback(
     async (clientX?: number, clientY?: number) => {
+      if (touchGestureLocked) return;
       const container = layerRef.current;
       if (!container) return;
 
@@ -255,7 +309,14 @@ export function TextLayer({
         }
       }
     },
-    [activeTool, highlightColor, highlights, onCreateHighlight, pageNumber]
+    [
+      touchGestureLocked,
+      activeTool,
+      highlightColor,
+      highlights,
+      onCreateHighlight,
+      pageNumber,
+    ]
   );
 
   const handleConfirmPendingHighlight = async () => {
@@ -278,18 +339,23 @@ export function TextLayer({
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const isDarkSurface =
     effectivePdfTheme === "dark" || effectivePdfTheme === "midnight";
-  const interactive = activeTool === "select" || activeTool === "highlight";
+  const interactive =
+    !touchGestureLocked &&
+    (activeTool === "select" || activeTool === "highlight");
 
   return (
     <div
       ref={layerRef}
       onMouseUp={(e) => handleInteractionEnd(e.clientX, e.clientY)}
       onTouchEnd={(e) => {
+        if (touchGestureLocked || e.touches.length > 0) return;
         const touch = e.changedTouches[0];
-        setTimeout(
-          () => handleInteractionEnd(touch?.clientX, touch?.clientY),
-          60
-        );
+        if (touchTimerRef.current) {
+          clearTimeout(touchTimerRef.current);
+        }
+        touchTimerRef.current = setTimeout(() => {
+          void handleInteractionEnd(touch?.clientX, touch?.clientY);
+        }, 60);
       }}
       className="absolute inset-0 overflow-hidden"
       style={{
@@ -324,7 +390,7 @@ export function TextLayer({
       </div>
 
       {/* Selectable Invisible PDF Text Spans */}
-      {spans.map((span) => {
+      {scaledSpans.map((span) => {
         const isMatch =
           normalizedSearch.length > 0 &&
           span.str.toLowerCase().includes(normalizedSearch);
@@ -360,7 +426,7 @@ export function TextLayer({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleConfirmPendingHighlight}
-          className="absolute z-20 -translate-x-1/2 -translate-y-full inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 cursor-pointer"
+          className="absolute z-20 -translate-x-1/2 -translate-y-full inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 cursor-pointer touch-manipulation"
           style={{
             left: `${pendingSelection.popupX * 100}%`,
             top: `${pendingSelection.popupY * 100}%`,
@@ -386,7 +452,7 @@ export function TextLayer({
               setSelectedHighlightId(null);
               void onDeleteHighlight(id);
             }}
-            className="absolute z-20 -translate-x-1/2 -translate-y-full inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 hover:bg-red-700 cursor-pointer"
+            className="absolute z-20 -translate-x-1/2 -translate-y-full inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 hover:bg-red-700 cursor-pointer touch-manipulation"
             style={{
               left: `${
                 Math.min(

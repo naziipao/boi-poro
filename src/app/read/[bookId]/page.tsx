@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -203,7 +210,7 @@ function mergeSyncedItems<T extends { id: string }>(
   return [...remoteItems, ...unsavedLocal];
 }
 
-function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
+function getNativeTouchDistance(t1: Touch, t2: Touch): number {
   return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 }
 
@@ -296,8 +303,8 @@ function ReaderPageShell({
   registerElement,
 }: PageShellProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const width = Math.floor(baseSize.width * scale);
-  const height = Math.floor(baseSize.height * scale);
+  const width = Math.max(1, Math.floor(baseSize.width * scale));
+  const height = Math.max(1, Math.floor(baseSize.height * scale));
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -330,7 +337,7 @@ function ReaderPageShell({
     <div
       ref={wrapperRef}
       data-page-number={pageNumber}
-      className="relative mx-auto overflow-hidden rounded-sm shadow-lg"
+      className="relative mx-auto shrink-0 overflow-hidden rounded-sm shadow-lg"
       style={{
         width: `${width}px`,
         height: `${height}px`,
@@ -360,6 +367,7 @@ function ReaderPageShell({
               effectivePdfTheme={effectivePdfTheme}
               highlightColor={highlightColor}
               highlights={highlights}
+              touchGestureLocked={touchGestureLocked}
               onCreateHighlight={onCreateHighlight}
               onDeleteHighlight={onDeleteHighlight}
             />
@@ -374,6 +382,7 @@ function ReaderPageShell({
               highlights={highlights}
               textAnnotations={textAnnotations}
               selectedStrokeId={selectedStrokeId}
+              touchGestureLocked={touchGestureLocked}
               onSelectStroke={onSelectStroke}
               onCreateStroke={onCreateStroke}
               onUpdateStroke={onUpdateStroke}
@@ -458,10 +467,6 @@ export default function ReaderPage() {
   const [visiblePages, setVisiblePages] = useState<Set<number>>(
     () => new Set([1, 2, 3])
   );
-
-  // Mobile pinch-to-zoom preview state
-  const [pinchScalePreview, setPinchScalePreview] = useState<number>(1);
-  const [pinchOrigin, setPinchOrigin] = useState<string>("50% 50%");
   const [isPinching, setIsPinching] = useState<boolean>(false);
 
   // Undo / Redo History Stacks
@@ -476,10 +481,15 @@ export default function ReaderPage() {
   const selectedStrokeIdRef = useRef<string | null>(null);
   const eraserMenuRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<number>(zoom);
+  const activeToolRef = useRef<ReaderTool>(activeTool);
 
   useEffect(() => {
     zoomRef.current = zoom;
   }, [zoom]);
+
+  useEffect(() => {
+    activeToolRef.current = activeTool;
+  }, [activeTool]);
 
   useEffect(() => {
     undoStackRef.current = undoStack;
@@ -555,26 +565,267 @@ export default function ReaderPage() {
   const [error, setError] = useState<string | null>(null);
   const [needsReconnect, setNeedsReconnect] = useState(false);
 
+  const rootShellRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const pinchStageRef = useRef<HTMLDivElement>(null);
   const pageElementsRef = useRef(new Map<number, HTMLDivElement>());
   const initialJumpDoneRef = useRef(false);
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 });
+
+  // Pending scroll sync after zoom state commits (prevents visual jump/flash)
+  const pendingZoomScrollRef = useRef<{
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
+
   const pinchStateRef = useRef<{
     active: boolean;
     startDist: number;
     startZoom: number;
     currentRatio: number;
-    midX: number;
-    midY: number;
+    startMidX: number;
+    startMidY: number;
+    lastMidX: number;
+    lastMidY: number;
   }>({
     active: false,
     startDist: 0,
     startZoom: 1,
     currentRatio: 1,
-    midX: 0,
-    midY: 0,
+    startMidX: 0,
+    startMidY: 0,
+    lastMidX: 0,
+    lastMidY: 0,
   });
+
+  // Apply pending scroll position synchronously before paint whenever zoom updates
+  useLayoutEffect(() => {
+    const pending = pendingZoomScrollRef.current;
+    const container = scrollContainerRef.current;
+    if (pending && container) {
+      pendingZoomScrollRef.current = null;
+      container.scrollLeft = Math.max(0, pending.scrollLeft);
+      container.scrollTop = Math.max(0, pending.scrollTop);
+    }
+  }, [zoom]);
+
+  // Keep fixed shell aligned with mobile visualViewport if browser ever shifts it
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!vv) return;
+
+    const syncVisualViewport = () => {
+      const shell = rootShellRef.current;
+      if (!shell) return;
+      if (vv.scale > 1.01 || vv.offsetTop > 0 || vv.offsetLeft > 0) {
+        shell.style.height = `${vv.height}px`;
+        shell.style.transform = `translate3d(${vv.offsetLeft}px, ${vv.offsetTop}px, 0)`;
+      } else {
+        shell.style.height = "";
+        shell.style.transform = "";
+      }
+    };
+
+    vv.addEventListener("resize", syncVisualViewport);
+    vv.addEventListener("scroll", syncVisualViewport);
+    return () => {
+      vv.removeEventListener("resize", syncVisualViewport);
+      vv.removeEventListener("scroll", syncVisualViewport);
+    };
+  }, []);
+
+  // Helper for button/wheel zoom anchored at viewport center or cursor
+  const applyAnchoredZoom = useCallback(
+    (nextRawZoom: number, anchorX?: number, anchorY?: number) => {
+      const prevZoom = zoomRef.current;
+      const nextZoom = Math.min(3, Math.max(0.4, Number(nextRawZoom.toFixed(3))));
+      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+      const container = scrollContainerRef.current;
+      if (container) {
+        const px = anchorX ?? container.clientWidth / 2;
+        const py = anchorY ?? container.clientHeight / 2;
+        const contentX = container.scrollLeft + px;
+        const contentY = container.scrollTop + py;
+        const ratio = nextZoom / prevZoom;
+
+        pendingZoomScrollRef.current = {
+          scrollLeft: contentX * ratio - px,
+          scrollTop: contentY * ratio - py,
+        };
+      }
+
+      setZoom(nextZoom);
+    },
+    [setZoom]
+  );
+
+  // Non-passive native touch listeners on the PDF stage so 2-finger pinch never triggers browser zoom
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const commitPinchGesture = () => {
+      if (!pinchStateRef.current.active) return;
+
+      const {
+        startZoom,
+        currentRatio,
+        startMidX,
+        startMidY,
+        lastMidX,
+        lastMidY,
+      } = pinchStateRef.current;
+
+      pinchStateRef.current.active = false;
+      setIsPinching(false);
+
+      const stage = pinchStageRef.current;
+      if (stage) {
+        stage.style.transform = "";
+        stage.style.transformOrigin = "";
+        stage.style.willChange = "";
+      }
+
+      const nextZoom = Math.min(
+        3,
+        Math.max(0.4, Number((startZoom * currentRatio).toFixed(3)))
+      );
+
+      if (Math.abs(nextZoom - startZoom) > 0.005) {
+        const ratio = nextZoom / startZoom;
+        const contentX = container.scrollLeft + startMidX;
+        const contentY = container.scrollTop + startMidY;
+
+        pendingZoomScrollRef.current = {
+          scrollLeft: contentX * ratio - lastMidX,
+          scrollTop: contentY * ratio - lastMidY,
+        };
+        setZoom(nextZoom);
+      }
+    };
+
+    const onNativeTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        // Prevent browser from starting native page pinch-zoom
+        e.preventDefault();
+        isPanningRef.current = false;
+
+        const dist = getNativeTouchDistance(e.touches[0], e.touches[1]);
+        const rect = container.getBoundingClientRect();
+        const midX =
+          (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+        const midY =
+          (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+
+        pinchStateRef.current = {
+          active: true,
+          startDist: Math.max(12, dist),
+          startZoom: zoomRef.current,
+          currentRatio: 1,
+          startMidX: midX,
+          startMidY: midY,
+          lastMidX: midX,
+          lastMidY: midY,
+        };
+
+        const stage = pinchStageRef.current;
+        if (stage) {
+          stage.style.transformOrigin = `${container.scrollLeft + midX}px ${
+            container.scrollTop + midY
+          }px`;
+          stage.style.willChange = "transform";
+        }
+
+        setIsPinching(true);
+        return;
+      }
+
+      if (e.touches.length === 1 && activeToolRef.current === "hand") {
+        isPanningRef.current = true;
+        panStartRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          scrollLeft: container.scrollLeft,
+          scrollTop: container.scrollTop,
+        };
+      }
+    };
+
+    const onNativeTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        if (!pinchStateRef.current.active) return;
+
+        const dist = getNativeTouchDistance(e.touches[0], e.touches[1]);
+        const rect = container.getBoundingClientRect();
+        const midX =
+          (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+        const midY =
+          (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+
+        const rawRatio = dist / pinchStateRef.current.startDist;
+        const clampedZoom = Math.min(
+          3,
+          Math.max(0.4, pinchStateRef.current.startZoom * rawRatio)
+        );
+        const effectiveRatio = clampedZoom / pinchStateRef.current.startZoom;
+
+        const panDx = midX - pinchStateRef.current.startMidX;
+        const panDy = midY - pinchStateRef.current.startMidY;
+
+        pinchStateRef.current.currentRatio = effectiveRatio;
+        pinchStateRef.current.lastMidX = midX;
+        pinchStateRef.current.lastMidY = midY;
+
+        const stage = pinchStageRef.current;
+        if (stage) {
+          stage.style.transform = `translate3d(${panDx}px, ${panDy}px, 0) scale(${effectiveRatio})`;
+        }
+        return;
+      }
+
+      if (
+        isPanningRef.current &&
+        e.touches.length === 1 &&
+        activeToolRef.current === "hand"
+      ) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - panStartRef.current.x;
+        const dy = e.touches[0].clientY - panStartRef.current.y;
+        container.scrollLeft = panStartRef.current.scrollLeft - dx;
+        container.scrollTop = panStartRef.current.scrollTop - dy;
+      }
+    };
+
+    const onNativeTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2 && pinchStateRef.current.active) {
+        commitPinchGesture();
+      }
+      if (e.touches.length === 0) {
+        isPanningRef.current = false;
+      }
+    };
+
+    container.addEventListener("touchstart", onNativeTouchStart, {
+      passive: false,
+    });
+    container.addEventListener("touchmove", onNativeTouchMove, {
+      passive: false,
+    });
+    container.addEventListener("touchend", onNativeTouchEnd, { passive: true });
+    container.addEventListener("touchcancel", onNativeTouchEnd, {
+      passive: true,
+    });
+
+    return () => {
+      container.removeEventListener("touchstart", onNativeTouchStart);
+      container.removeEventListener("touchmove", onNativeTouchMove);
+      container.removeEventListener("touchend", onNativeTouchEnd);
+      container.removeEventListener("touchcancel", onNativeTouchEnd);
+    };
+  }, [setZoom]);
 
   // Ctrl/Cmd + Mouse Scroll (and trackpad pinch) to zoom in/out anchored at cursor
   useEffect(() => {
@@ -591,12 +842,7 @@ export default function ReaderPage() {
             : e.deltaY;
       const clampedDelta = Math.max(-120, Math.min(120, normalizedDelta));
       const factor = Math.exp(-clampedDelta * 0.0018);
-      const nextZoom = Math.min(
-        3,
-        Math.max(0.4, Number((prevZoom * factor).toFixed(3)))
-      );
-
-      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+      const nextZoom = prevZoom * factor;
 
       const container = scrollContainerRef.current;
       if (container) {
@@ -609,24 +855,15 @@ export default function ReaderPage() {
           0,
           Math.min(rect.height, e.clientY - rect.top)
         );
-        const contentX = container.scrollLeft + pointerX;
-        const contentY = container.scrollTop + pointerY;
-        const ratio = nextZoom / prevZoom;
-
-        setZoom(nextZoom);
-
-        requestAnimationFrame(() => {
-          container.scrollLeft = contentX * ratio - pointerX;
-          container.scrollTop = contentY * ratio - pointerY;
-        });
+        applyAnchoredZoom(nextZoom, pointerX, pointerY);
       } else {
-        setZoom(nextZoom);
+        applyAnchoredZoom(nextZoom);
       }
     };
 
     window.addEventListener("wheel", handleWheel, { passive: false });
     return () => window.removeEventListener("wheel", handleWheel);
-  }, [setZoom]);
+  }, [applyAnchoredZoom]);
 
   // Catch-up fetch for tab resume / reconnect
   const refreshAnnotationsFromServer = useCallback(async () => {
@@ -847,7 +1084,7 @@ export default function ReaderPage() {
     };
   }, [bookId, router, setZoom]);
 
-  // --- Supabase Realtime Subscription (Bookmarks, Highlights, Drawings, Text Annotations) ---
+  // --- Supabase Realtime Subscription ---
   useEffect(() => {
     if (!userId || !book?.id) return;
 
@@ -857,7 +1094,6 @@ export default function ReaderPage() {
 
     const channel = supabase
       .channel(`reader-sync-${activeBookId}`)
-      // Bookmarks
       .on(
         "postgres_changes",
         {
@@ -912,7 +1148,6 @@ export default function ReaderPage() {
           setBookmarks((prev) => prev.filter((b) => b.id !== deletedId));
         }
       )
-      // Highlights
       .on(
         "postgres_changes",
         {
@@ -969,7 +1204,6 @@ export default function ReaderPage() {
           });
         }
       )
-      // Drawings / Strokes
       .on(
         "postgres_changes",
         {
@@ -1040,7 +1274,6 @@ export default function ReaderPage() {
           });
         }
       )
-      // Text Annotations
       .on(
         "postgres_changes",
         {
@@ -1201,8 +1434,19 @@ export default function ReaderPage() {
 
   const handleFitWidth = () => {
     const containerWidth = scrollContainerRef.current?.clientWidth ?? 800;
-    const fit = (containerWidth - 24) / basePageSize.width;
+    const fit = Math.max(0.4, (containerWidth - 24) / basePageSize.width);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollLeft = 0;
+    }
     setZoom(fit);
+  };
+
+  const handleZoomIn = () => {
+    applyAnchoredZoom(zoomRef.current + 0.15);
+  };
+
+  const handleZoomOut = () => {
+    applyAnchoredZoom(zoomRef.current - 0.15);
   };
 
   // --- Bookmark CRUD Handlers ---
@@ -2113,7 +2357,7 @@ export default function ReaderPage() {
     []
   );
 
-  // --- Mouse & Touch Pan + 2-Finger Pinch-to-Zoom Handlers ---
+  // --- Mouse Pan Handlers ---
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
@@ -2149,100 +2393,6 @@ export default function ReaderPage() {
 
   const handleStageMouseUp = () => {
     isPanningRef.current = false;
-  };
-
-  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-
-    // 2-finger pinch start
-    if (e.touches.length === 2) {
-      isPanningRef.current = false;
-      const dist = getTouchDistance(e.touches[0], e.touches[1]);
-      const rect = container.getBoundingClientRect();
-      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
-      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
-
-      pinchStateRef.current = {
-        active: true,
-        startDist: Math.max(10, dist),
-        startZoom: zoomRef.current,
-        currentRatio: 1,
-        midX,
-        midY,
-      };
-      setPinchOrigin(`${container.scrollLeft + midX}px ${container.scrollTop + midY}px`);
-      setPinchScalePreview(1);
-      setIsPinching(true);
-      return;
-    }
-
-    // 1-finger touch pan in Hand mode
-    if (e.touches.length === 1 && activeTool === "hand") {
-      isPanningRef.current = true;
-      panStartRef.current = {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY,
-        scrollLeft: container.scrollLeft,
-        scrollTop: container.scrollTop,
-      };
-    }
-  };
-
-  const handleStageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-
-    if (pinchStateRef.current.active && e.touches.length === 2) {
-      const dist = getTouchDistance(e.touches[0], e.touches[1]);
-      const rawRatio = dist / pinchStateRef.current.startDist;
-      const clampedZoom = Math.min(
-        3,
-        Math.max(0.4, pinchStateRef.current.startZoom * rawRatio)
-      );
-      const effectiveRatio = clampedZoom / pinchStateRef.current.startZoom;
-
-      pinchStateRef.current.currentRatio = effectiveRatio;
-      setPinchScalePreview(effectiveRatio);
-      return;
-    }
-
-    if (isPanningRef.current && e.touches.length === 1 && activeTool === "hand") {
-      const dx = e.touches[0].clientX - panStartRef.current.x;
-      const dy = e.touches[0].clientY - panStartRef.current.y;
-      container.scrollLeft = panStartRef.current.scrollLeft - dx;
-      container.scrollTop = panStartRef.current.scrollTop - dy;
-    }
-  };
-
-  const handleStageTouchEnd = () => {
-    isPanningRef.current = false;
-
-    if (pinchStateRef.current.active) {
-      const { startZoom, currentRatio, midX, midY } = pinchStateRef.current;
-      const nextZoom = Math.min(
-        3,
-        Math.max(0.4, Number((startZoom * currentRatio).toFixed(3)))
-      );
-
-      pinchStateRef.current.active = false;
-      setIsPinching(false);
-      setPinchScalePreview(1);
-
-      const container = scrollContainerRef.current;
-      if (container && Math.abs(nextZoom - startZoom) > 0.005) {
-        const contentX = container.scrollLeft + midX;
-        const contentY = container.scrollTop + midY;
-        const ratio = nextZoom / startZoom;
-
-        setZoom(nextZoom);
-
-        requestAnimationFrame(() => {
-          container.scrollLeft = contentX * ratio - midX;
-          container.scrollTop = contentY * ratio - midY;
-        });
-      }
-    }
   };
 
   const handleReconnectDrive = async () => {
@@ -2283,20 +2433,26 @@ export default function ReaderPage() {
     [totalPages]
   );
 
+  // Keep unused store zoomIn/zoomOut referenced safely if needed elsewhere
+  void zoomIn;
+  void zoomOut;
+
   return (
     <div
-      className="flex h-dvh flex-col overflow-hidden overscroll-none"
+      ref={rootShellRef}
+      className="fixed inset-0 flex flex-col overflow-hidden overscroll-none"
       style={{
         backgroundColor: "var(--reader-stage)",
         color: "var(--text-primary)",
       }}
     >
-      {/* Reader Top Bar */}
+      {/* Reader Top Bar (Always Pinned) */}
       <header
-        className="z-30 flex flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-4"
+        className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-4"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
+          paddingTop: "max(0.5rem, env(safe-area-inset-top))",
         }}
       >
         {/* Left: Back + Sidebar Toggle + Quick Bookmark + Title */}
@@ -2752,7 +2908,7 @@ export default function ReaderPage() {
           >
             <button
               type="button"
-              onClick={zoomOut}
+              onClick={handleZoomOut}
               title="Zoom out (Ctrl + Scroll Down)"
               className="rounded-lg p-1 hover:opacity-75"
             >
@@ -2763,7 +2919,7 @@ export default function ReaderPage() {
             </span>
             <button
               type="button"
-              onClick={zoomIn}
+              onClick={handleZoomIn}
               title="Zoom in (Ctrl + Scroll Up)"
               className="rounded-lg p-1 hover:opacity-75"
             >
@@ -2784,7 +2940,7 @@ export default function ReaderPage() {
       </header>
 
       {/* Main Content Area: Sidebar + PDF Viewport */}
-      <div className="relative flex flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
           pdfDoc={pdfDoc}
           currentPage={currentPage}
@@ -2806,11 +2962,7 @@ export default function ReaderPage() {
           onMouseMove={handleStageMouseMove}
           onMouseUp={handleStageMouseUp}
           onMouseLeave={handleStageMouseUp}
-          onTouchStart={handleStageTouchStart}
-          onTouchMove={handleStageTouchMove}
-          onTouchEnd={handleStageTouchEnd}
-          onTouchCancel={handleStageTouchEnd}
-          className="flex-1 overflow-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-6"
+          className="min-h-0 flex-1 overflow-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-6"
           style={{
             cursor: activeTool === "hand" ? "grab" : "default",
             touchAction:
@@ -2869,14 +3021,8 @@ export default function ReaderPage() {
 
           {pdfDoc && !error && (
             <div
-              className="flex flex-col items-center gap-5 pb-20 sm:pb-16"
-              style={{
-                transform: isPinching
-                  ? `scale(${pinchScalePreview})`
-                  : undefined,
-                transformOrigin: isPinching ? pinchOrigin : undefined,
-                willChange: isPinching ? "transform" : undefined,
-              }}
+              ref={pinchStageRef}
+              className="mx-auto flex w-max min-w-full flex-col items-center gap-5 pb-20 sm:pb-16"
             >
               {pageNumbers.map((pageNum) => (
                 <ReaderPageShell
@@ -2915,10 +3061,10 @@ export default function ReaderPage() {
         </div>
       </div>
 
-      {/* Mobile Bottom Quick-Scrubber & Zoom Controls */}
+      {/* Mobile Bottom Quick-Scrubber & Zoom Controls (Always Pinned) */}
       {pdfDoc && !error && (
         <div
-          className="z-30 flex items-center gap-2 border-t px-3 py-2 sm:hidden"
+          className="z-30 flex shrink-0 items-center gap-2 border-t px-3 py-2 sm:hidden"
           style={{
             backgroundColor: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
@@ -2954,7 +3100,7 @@ export default function ReaderPage() {
           >
             <button
               type="button"
-              onClick={zoomOut}
+              onClick={handleZoomOut}
               aria-label="Zoom out"
               className="flex h-8 w-8 items-center justify-center rounded-lg touch-manipulation"
             >
@@ -2970,7 +3116,7 @@ export default function ReaderPage() {
             </button>
             <button
               type="button"
-              onClick={zoomIn}
+              onClick={handleZoomIn}
               aria-label="Zoom in"
               className="flex h-8 w-8 items-center justify-center rounded-lg touch-manipulation"
             >

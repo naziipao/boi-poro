@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import type { StrokePoint } from "@/lib/supabase";
 
+export const MIN_ZOOM = 0.4;
+export const MAX_ZOOM = 3;
+export const ZOOM_STEP = 0.15;
+
 export type AppTheme = "light" | "sepia" | "dark" | "midnight";
 export type PdfTheme = "auto" | AppTheme;
 
@@ -114,6 +118,11 @@ export interface ReaderState {
   triggerPasteOnCurrentPage: () => void;
 }
 
+function clampZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(value.toFixed(3))));
+}
+
 export const useReaderStore = create<ReaderState>((set) => ({
   // UI & PDF Theme
   uiTheme: "light",
@@ -137,21 +146,21 @@ export const useReaderStore = create<ReaderState>((set) => ({
     })),
   setTotalPages: (totalPages) => set({ totalPages: Math.max(1, totalPages) }),
   setZoom: (zoom) => {
-    const clamped = Math.max(0.35, Math.min(3.5, Number(zoom.toFixed(3))));
+    const clamped = clampZoom(zoom);
     set({ zoom: clamped, scale: clamped });
   },
   setScale: (scale) => {
-    const clamped = Math.max(0.35, Math.min(3.5, Number(scale.toFixed(3))));
+    const clamped = clampZoom(scale);
     set({ zoom: clamped, scale: clamped });
   },
   zoomIn: () =>
     set((state) => {
-      const next = Math.min(3.5, Number((state.zoom + 0.15).toFixed(3)));
+      const next = clampZoom(state.zoom + ZOOM_STEP);
       return { zoom: next, scale: next };
     }),
   zoomOut: () =>
     set((state) => {
-      const next = Math.max(0.35, Number((state.zoom - 0.15).toFixed(3)));
+      const next = clampZoom(state.zoom - ZOOM_STEP);
       return { zoom: next, scale: next };
     }),
 
