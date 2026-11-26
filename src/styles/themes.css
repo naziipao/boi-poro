@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+/* =========================================
+   BOI PORI — 4-MODE COLOR THEME SYSTEM
+   ========================================= */
+
+:root,
+[data-theme="light"] {
+  --bg-app: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f0f2f5;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --border-subtle: #e4e4e7;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --reader-stage: #e5e7eb;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg-app: #121418;
+  --bg-surface: #1b1e24;
+  --bg-elevated: #252932;
+  --text-primary: #f1f3f5;
+  --text-secondary: #9ca3af;
+  --border-subtle: #2e333d;
+  --accent: #818cf8;
+  --accent-hover: #6366f1;
+  --accent-soft: rgba(129, 140, 248, 0.14);
+  --reader-stage: #0d0f12;
+  color-scheme: dark;
+}
+
+/* Eye-Protect Warm Sepia Mode */
+[data-theme="sepia"] {
+  --bg-app: #f4ecd8;
+  --bg-surface: #fbf6e9;
+  --bg-elevated: #eadec4;
+  --text-primary: #3b2f24;
+  --text-secondary: #75614d;
+  --border-subtle: #dfd1b4;
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-soft: rgba(180, 83, 9, 0.12);
+  --reader-stage: #e6dac0;
+  color-scheme: light;
+}
+
+/* Pitch-Black OLED Midnight Mode */
+[data-theme="midnight"] {
+  --bg-app: #000000;
+  --bg-surface: #0c0d10;
+  --bg-elevated: #16181e;
+  --text-primary: #d4d8e0;
+  --text-secondary: #7f8796;
+  --border-subtle: #1f222a;
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --reader-stage: #000000;
+  color-scheme: dark;
+}
+
+/* Base Body Styling */
+html,
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Restore pointer cursor on interactive elements (Tailwind v4 sets default) */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href],
+select:not(:disabled),
+label[for] {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+}
+
+/* =========================================
+   PDF PAGE COLOR FILTERS (Used by PdfCanvas)
+   ========================================= */
+
+.pdf-page-light {
+  filter: none;
+}
+
+.pdf-page-sepia {
+  filter: sepia(0.35) brightness(0.96) contrast(0.95);
+}
+
+.pdf-page-dark {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.92);
+}
+
+.pdf-page-midnight {
+  filter: invert(0.95) hue-rotate(180deg) brightness(0.82) contrast(0.95);
+}
+
+/* Subtle Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}

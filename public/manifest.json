@@ -1,0 +1,10 @@
+{
+  "name": "Boi Pori — Personal PDF Library",
+  "short_name": "Boi Pori",
+  "description": "Cross-device PDF book library and distraction-free reader.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121418",
+  "theme_color": "#4f46e5",
+  "orientation": "any"
+}

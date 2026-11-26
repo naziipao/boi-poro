@@ -1,0 +1,2524 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import {
+  ArrowLeft,
+  BoxSelect,
+  ChevronDown,
+  ClipboardPaste,
+  Eraser,
+  Hand,
+  Highlighter,
+  Loader2,
+  Maximize2,
+  MousePointer2,
+  Pen,
+  Redo2,
+  Scan,
+  Scissors,
+  Trash2,
+  Type,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
+  supabase,
+  type Book,
+  type DrawingStroke,
+  type Highlight,
+  type HighlightRect,
+  type StrokePoint,
+} from "@/lib/supabase";
+import { DriveAuthError, downloadPdfFromDrive } from "@/lib/storage";
+import { getPdfJs } from "@/lib/pdfHelper";
+import {
+  useReaderStore,
+  type EraserMode,
+  type ReaderTool,
+  type TextAnnotation,
+} from "@/store/readerStore";
+import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
+import { PdfCanvas } from "@/components/reader/PdfCanvas";
+import { TextLayer } from "@/components/reader/TextLayer";
+import { DrawLayer } from "@/components/reader/DrawLayer";
+
+const HIGHLIGHT_COLORS = [
+  { label: "Yellow", value: "rgba(250, 204, 21, 0.45)", swatch: "#facc15" },
+  { label: "Green", value: "rgba(74, 222, 128, 0.42)", swatch: "#4ade80" },
+  { label: "Pink", value: "rgba(244, 114, 182, 0.42)", swatch: "#f472b6" },
+  { label: "Blue", value: "rgba(56, 189, 248, 0.42)", swatch: "#38bdf8" },
+];
+
+const PEN_COLORS = [
+  "#ef4444",
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#18181b",
+];
+
+const TEXT_COLORS = [
+  "#ef4444",
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#18181b",
+];
+
+const ERASER_OPTIONS: {
+  mode: EraserMode;
+  label: string;
+  desc: string;
+}[] = [
+  {
+    mode: "stroke",
+    label: "Single Stroke",
+    desc: "Erase an entire stroke on touch",
+  },
+  {
+    mode: "pixel",
+    label: "Partial / Pixel",
+    desc: "Erase only the touched part",
+  },
+  {
+    mode: "area",
+    label: "Area / Box",
+    desc: "Drag a box to erase multiple strokes",
+  },
+];
+
+type HistoryAction =
+  | { kind: "add-highlight"; item: Highlight }
+  | { kind: "remove-highlight"; item: Highlight }
+  | { kind: "add-stroke"; item: DrawingStroke }
+  | { kind: "remove-stroke"; item: DrawingStroke }
+  | { kind: "update-stroke"; before: DrawingStroke; after: DrawingStroke }
+  | { kind: "add-text"; item: TextAnnotation }
+  | { kind: "remove-text"; item: TextAnnotation }
+  | { kind: "update-text"; before: TextAnnotation; after: TextAnnotation };
+
+type RealtimeSyncStatus = "connecting" | "live" | "offline";
+
+// --- Realtime Reconciliation Helpers ---
+
+function reconcileSavedItem<T extends { id: string }>(
+  prev: T[],
+  tempId: string,
+  finalItem: T
+): T[] {
+  const alreadyExists = prev.some((item) => item.id === finalItem.id);
+  if (alreadyExists) {
+    return prev
+      .filter((item) => item.id !== tempId)
+      .map((item) => (item.id === finalItem.id ? finalItem : item));
+  }
+  return prev.map((item) => (item.id === tempId ? finalItem : item));
+}
+
+function isMatchingTempHighlight(
+  local: Highlight,
+  incoming: Highlight
+): boolean {
+  return (
+    local.id.startsWith("temp-") &&
+    local.page_number === incoming.page_number &&
+    local.color === incoming.color &&
+    local.text_content === incoming.text_content &&
+    local.rects.length === incoming.rects.length
+  );
+}
+
+function isMatchingTempStroke(
+  local: DrawingStroke,
+  incoming: DrawingStroke
+): boolean {
+  if (!local.id.startsWith("temp-")) return false;
+  if (
+    local.page_number !== incoming.page_number ||
+    local.color !== incoming.color ||
+    local.stroke_width !== incoming.stroke_width ||
+    local.points.length !== incoming.points.length
+  ) {
+    return false;
+  }
+  if (local.points.length === 0) return true;
+  const firstL = local.points[0];
+  const firstI = incoming.points[0];
+  const lastL = local.points[local.points.length - 1];
+  const lastI = incoming.points[incoming.points.length - 1];
+  return (
+    firstL.x === firstI.x &&
+    firstL.y === firstI.y &&
+    lastL.x === lastI.x &&
+    lastL.y === lastI.y
+  );
+}
+
+function isMatchingTempText(
+  local: TextAnnotation,
+  incoming: TextAnnotation
+): boolean {
+  return (
+    local.id.startsWith("temp-") &&
+    local.page_number === incoming.page_number &&
+    local.x === incoming.x &&
+    local.y === incoming.y &&
+    local.text === incoming.text &&
+    local.color === incoming.color &&
+    local.font_size === incoming.font_size
+  );
+}
+
+function mergeSyncedItems<T extends { id: string }>(
+  remoteItems: T[],
+  currentItems: T[],
+  deletedTempIds: Set<string>,
+  matchesTemp: (local: T, remote: T) => boolean
+): T[] {
+  const unsavedLocal = currentItems.filter(
+    (item) =>
+      item.id.startsWith("temp-") &&
+      !deletedTempIds.has(item.id) &&
+      !remoteItems.some((remote) => matchesTemp(item, remote))
+  );
+  return [...remoteItems, ...unsavedLocal];
+}
+
+interface PageShellProps {
+  pdfDoc: PDFDocumentProxy;
+  pageNumber: number;
+  scale: number;
+  baseSize: { width: number; height: number };
+  activeTool: ReaderTool;
+  effectivePdfTheme: "light" | "sepia" | "dark" | "midnight";
+  highlightColor: string;
+  penColor: string;
+  penWidth: number;
+  highlights: Highlight[];
+  strokes: DrawingStroke[];
+  textAnnotations: TextAnnotation[];
+  selectedStrokeId: string | null;
+  isVisible: boolean;
+  onSelectStroke: (strokeId: string | null) => void;
+  onBecomeCurrent: (page: number) => void;
+  onVisibilityChange: (page: number, visible: boolean) => void;
+  onCreateHighlight: (payload: {
+    pageNumber: number;
+    textContent: string;
+    color: string;
+    rects: HighlightRect[];
+  }) => Promise<void>;
+  onDeleteHighlight: (id: string) => Promise<void>;
+  onCreateStroke: (payload: {
+    pageNumber: number;
+    color: string;
+    strokeWidth: number;
+    points: StrokePoint[];
+  }) => Promise<DrawingStroke | null>;
+  onUpdateStroke: (
+    id: string,
+    updates: { color?: string; points?: StrokePoint[] }
+  ) => Promise<void>;
+  onDeleteStroke: (id: string) => Promise<void>;
+  onCreateTextAnnotation: (payload: {
+    pageNumber: number;
+    x: number;
+    y: number;
+    text: string;
+    color: string;
+    fontSize: number;
+  }) => Promise<TextAnnotation | null>;
+  onUpdateTextAnnotation: (
+    id: string,
+    updates: {
+      x?: number;
+      y?: number;
+      text?: string;
+      color?: string;
+      font_size?: number;
+    }
+  ) => Promise<void>;
+  onDeleteTextAnnotation: (id: string) => Promise<void>;
+  registerElement: (page: number, el: HTMLDivElement | null) => void;
+}
+
+function ReaderPageShell({
+  pdfDoc,
+  pageNumber,
+  scale,
+  baseSize,
+  activeTool,
+  effectivePdfTheme,
+  highlightColor,
+  penColor,
+  penWidth,
+  highlights,
+  strokes,
+  textAnnotations,
+  selectedStrokeId,
+  isVisible,
+  onSelectStroke,
+  onBecomeCurrent,
+  onVisibilityChange,
+  onCreateHighlight,
+  onDeleteHighlight,
+  onCreateStroke,
+  onUpdateStroke,
+  onDeleteStroke,
+  onCreateTextAnnotation,
+  onUpdateTextAnnotation,
+  onDeleteTextAnnotation,
+  registerElement,
+}: PageShellProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const width = Math.floor(baseSize.width * scale);
+  const height = Math.floor(baseSize.height * scale);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    registerElement(pageNumber, el);
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          onVisibilityChange(pageNumber, entry.isIntersecting);
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
+            onBecomeCurrent(pageNumber);
+          }
+        }
+      },
+      {
+        rootMargin: "450px 0px 450px 0px",
+        threshold: [0, 0.45],
+      }
+    );
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      registerElement(pageNumber, null);
+    };
+  }, [pageNumber, onBecomeCurrent, onVisibilityChange, registerElement]);
+
+  return (
+    <div
+      ref={wrapperRef}
+      data-page-number={pageNumber}
+      className="relative mx-auto overflow-hidden rounded-sm shadow-lg"
+      style={{
+        width: `${width}px`,
+        height: `${height}px`,
+        backgroundColor: "var(--bg-surface)",
+      }}
+    >
+      {isVisible ? (
+        <>
+          <PdfCanvas
+            pdfDoc={pdfDoc}
+            pageNumber={pageNumber}
+            scale={scale}
+            effectivePdfTheme={effectivePdfTheme}
+          />
+          <TextLayer
+            pdfDoc={pdfDoc}
+            pageNumber={pageNumber}
+            scale={scale}
+            width={width}
+            height={height}
+            activeTool={activeTool}
+            effectivePdfTheme={effectivePdfTheme}
+            highlightColor={highlightColor}
+            highlights={highlights}
+            onCreateHighlight={onCreateHighlight}
+            onDeleteHighlight={onDeleteHighlight}
+          />
+          <DrawLayer
+            pageNumber={pageNumber}
+            width={width}
+            height={height}
+            activeTool={activeTool}
+            penColor={penColor}
+            penWidth={penWidth}
+            strokes={strokes}
+            highlights={highlights}
+            textAnnotations={textAnnotations}
+            selectedStrokeId={selectedStrokeId}
+            onSelectStroke={onSelectStroke}
+            onCreateStroke={onCreateStroke}
+            onUpdateStroke={onUpdateStroke}
+            onDeleteStroke={onDeleteStroke}
+            onDeleteHighlight={onDeleteHighlight}
+            onCreateTextAnnotation={onCreateTextAnnotation}
+            onUpdateTextAnnotation={onUpdateTextAnnotation}
+            onDeleteTextAnnotation={onDeleteTextAnnotation}
+          />
+        </>
+      ) : (
+        <div
+          className="flex h-full w-full items-center justify-center text-xs"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          Page {pageNumber}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ReaderPage() {
+  const params = useParams<{ bookId: string }>();
+  const router = useRouter();
+  const bookId = params.bookId;
+
+  const uiTheme = useReaderStore((s) => s.uiTheme);
+  const pdfTheme = useReaderStore((s) => s.pdfTheme);
+  const activeTool = useReaderStore((s) => s.activeTool);
+  const zoom = useReaderStore((s) => s.zoom);
+  const highlightColor = useReaderStore((s) => s.highlightColor);
+  const penColor = useReaderStore((s) => s.penColor);
+  const penWidth = useReaderStore((s) => s.penWidth);
+  const textColor = useReaderStore((s) => s.textColor);
+  const textFontSize = useReaderStore((s) => s.textFontSize);
+  const eraserMode = useReaderStore((s) => s.eraserMode);
+  const eraserSize = useReaderStore((s) => s.eraserSize);
+  const copiedStrokes = useReaderStore((s) => s.copiedStrokes);
+  const copiedTexts = useReaderStore((s) => s.copiedTexts);
+
+  const setActiveTool = useReaderStore((s) => s.setActiveTool);
+  const setZoom = useReaderStore((s) => s.setZoom);
+  const zoomIn = useReaderStore((s) => s.zoomIn);
+  const zoomOut = useReaderStore((s) => s.zoomOut);
+  const setHighlightColor = useReaderStore((s) => s.setHighlightColor);
+  const setPenColor = useReaderStore((s) => s.setPenColor);
+  const setTextColor = useReaderStore((s) => s.setTextColor);
+  const setTextFontSize = useReaderStore((s) => s.setTextFontSize);
+  const setEraserMode = useReaderStore((s) => s.setEraserMode);
+  const setEraserSize = useReaderStore((s) => s.setEraserSize);
+  const setStoreCurrentPage = useReaderStore((s) => s.setCurrentPage);
+  const setStoreTotalPages = useReaderStore((s) => s.setTotalPages);
+  const clearAllSelections = useReaderStore((s) => s.clearAllSelections);
+  const triggerPasteOnCurrentPage = useReaderStore(
+    (s) => s.triggerPasteOnCurrentPage
+  );
+
+  const effectivePdfTheme = pdfTheme === "auto" ? uiTheme : pdfTheme;
+
+  const [userId, setUserId] = useState<string | null>(null);
+  const [book, setBook] = useState<Book | null>(null);
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [basePageSize, setBasePageSize] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 612, height: 792 });
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageInput, setPageInput] = useState<string>("1");
+  const [eraserMenuOpen, setEraserMenuOpen] = useState<boolean>(false);
+  const [syncStatus, setSyncStatus] =
+    useState<RealtimeSyncStatus>("connecting");
+
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [strokes, setStrokes] = useState<DrawingStroke[]>([]);
+  const [textAnnotations, setTextAnnotations] = useState<TextAnnotation[]>([]);
+  const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const [visiblePages, setVisiblePages] = useState<Set<number>>(
+    () => new Set([1, 2, 3])
+  );
+
+  // Undo / Redo History Stacks
+  const [undoStack, setUndoStack] = useState<HistoryAction[]>([]);
+  const [redoStack, setRedoStack] = useState<HistoryAction[]>([]);
+  const undoStackRef = useRef<HistoryAction[]>([]);
+  const redoStackRef = useRef<HistoryAction[]>([]);
+  const highlightsRef = useRef<Highlight[]>([]);
+  const strokesRef = useRef<DrawingStroke[]>([]);
+  const textAnnotationsRef = useRef<TextAnnotation[]>([]);
+  const deletedTempIdsRef = useRef(new Set<string>());
+  const selectedStrokeIdRef = useRef<string | null>(null);
+  const eraserMenuRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<number>(zoom);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    undoStackRef.current = undoStack;
+  }, [undoStack]);
+
+  useEffect(() => {
+    redoStackRef.current = redoStack;
+  }, [redoStack]);
+
+  useEffect(() => {
+    highlightsRef.current = highlights;
+  }, [highlights]);
+
+  useEffect(() => {
+    strokesRef.current = strokes;
+  }, [strokes]);
+
+  useEffect(() => {
+    textAnnotationsRef.current = textAnnotations;
+    if (typeof window !== "undefined" && bookId) {
+      try {
+        window.localStorage.setItem(
+          `inkread_texts_${bookId}`,
+          JSON.stringify(textAnnotations)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, [textAnnotations, bookId]);
+
+  useEffect(() => {
+    selectedStrokeIdRef.current = selectedStrokeId;
+  }, [selectedStrokeId]);
+
+  // Keep Zustand store page numbers synced for cross-page paste
+  useEffect(() => {
+    setStoreTotalPages(totalPages);
+  }, [totalPages, setStoreTotalPages]);
+
+  useEffect(() => {
+    setStoreCurrentPage(currentPage);
+  }, [currentPage, setStoreCurrentPage]);
+
+  // Clear selection when switching to Hand or Eraser
+  useEffect(() => {
+    if (activeTool === "hand" || activeTool === "eraser") {
+      setSelectedStrokeId(null);
+      clearAllSelections();
+    }
+    if (activeTool !== "eraser") {
+      setEraserMenuOpen(false);
+    }
+  }, [activeTool, clearAllSelections]);
+
+  // Close eraser options popover when pressing anywhere outside (capture phase so canvas stopPropagation cannot block it)
+  useEffect(() => {
+    if (!eraserMenuOpen) return;
+    const handleOutside = (e: Event) => {
+      if (
+        eraserMenuRef.current &&
+        !eraserMenuRef.current.contains(e.target as Node)
+      ) {
+        setEraserMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutside, true);
+    document.addEventListener("mousedown", handleOutside, true);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside, true);
+      document.removeEventListener("mousedown", handleOutside, true);
+    };
+  }, [eraserMenuOpen]);
+
+  const [statusText, setStatusText] = useState("Loading book...");
+  const [error, setError] = useState<string | null>(null);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const pageElementsRef = useRef(new Map<number, HTMLDivElement>());
+  const initialJumpDoneRef = useRef(false);
+  const isPanningRef = useRef(false);
+  const panStartRef = useRef({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 });
+
+  // Ctrl/Cmd + Mouse Scroll (and trackpad pinch) to zoom in/out anchored at cursor
+  useEffect(() => {
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+
+      const prevZoom = zoomRef.current;
+      const normalizedDelta =
+        e.deltaMode === 1
+          ? e.deltaY * 16
+          : e.deltaMode === 2
+            ? e.deltaY * 100
+            : e.deltaY;
+      const clampedDelta = Math.max(-120, Math.min(120, normalizedDelta));
+      const factor = Math.exp(-clampedDelta * 0.0018);
+      const nextZoom = Math.min(
+        3,
+        Math.max(0.4, Number((prevZoom * factor).toFixed(3)))
+      );
+
+      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+      const container = scrollContainerRef.current;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        const pointerX = Math.max(
+          0,
+          Math.min(rect.width, e.clientX - rect.left)
+        );
+        const pointerY = Math.max(
+          0,
+          Math.min(rect.height, e.clientY - rect.top)
+        );
+        const contentX = container.scrollLeft + pointerX;
+        const contentY = container.scrollTop + pointerY;
+        const ratio = nextZoom / prevZoom;
+
+        setZoom(nextZoom);
+
+        requestAnimationFrame(() => {
+          container.scrollLeft = contentX * ratio - pointerX;
+          container.scrollTop = contentY * ratio - pointerY;
+        });
+      } else {
+        setZoom(nextZoom);
+      }
+    };
+
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    return () => window.removeEventListener("wheel", handleWheel);
+  }, [setZoom]);
+
+  // Catch-up fetch for tab resume / reconnect
+  const refreshAnnotationsFromServer = useCallback(async () => {
+    if (!bookId) return;
+    const [hlRes, drawRes, textRes] = await Promise.all([
+      supabase
+        .from("highlights")
+        .select("*")
+        .eq("book_id", bookId)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("drawings")
+        .select("*")
+        .eq("book_id", bookId)
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("text_annotations")
+        .select("*")
+        .eq("book_id", bookId)
+        .order("created_at", { ascending: true }),
+    ]);
+
+    if (!hlRes.error && hlRes.data) {
+      const remoteHighlights = hlRes.data as Highlight[];
+      setHighlights((prev) =>
+        mergeSyncedItems(
+          remoteHighlights,
+          prev,
+          deletedTempIdsRef.current,
+          isMatchingTempHighlight
+        )
+      );
+    }
+
+    if (!drawRes.error && drawRes.data) {
+      const remoteStrokes = drawRes.data as DrawingStroke[];
+      setStrokes((prev) =>
+        mergeSyncedItems(
+          remoteStrokes,
+          prev,
+          deletedTempIdsRef.current,
+          isMatchingTempStroke
+        )
+      );
+    }
+
+    if (!textRes.error && textRes.data) {
+      const remoteTexts = textRes.data as TextAnnotation[];
+      setTextAnnotations((prev) =>
+        mergeSyncedItems(
+          remoteTexts,
+          prev,
+          deletedTempIdsRef.current,
+          isMatchingTempText
+        )
+      );
+    }
+  }, [bookId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loadingTask: { destroy: () => Promise<void> } | null = null;
+
+    async function initReader() {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session) {
+        router.replace("/login");
+        return;
+      }
+      if (cancelled) return;
+      setUserId(session.user.id);
+
+      try {
+        setStatusText("Fetching book details...");
+        const [bookRes, hlRes, drawRes, textRes] = await Promise.all([
+          supabase.from("books").select("*").eq("id", bookId).single(),
+          supabase
+            .from("highlights")
+            .select("*")
+            .eq("book_id", bookId)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("drawings")
+            .select("*")
+            .eq("book_id", bookId)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("text_annotations")
+            .select("*")
+            .eq("book_id", bookId)
+            .order("created_at", { ascending: true }),
+        ]);
+
+        if (bookRes.error || !bookRes.data) {
+          throw new Error("Book not found in your library.");
+        }
+
+        const loadedBook = bookRes.data as Book;
+        if (cancelled) return;
+
+        setBook(loadedBook);
+        setHighlights((hlRes.data ?? []) as Highlight[]);
+        setStrokes((drawRes.data ?? []) as DrawingStroke[]);
+
+        // Load typed text annotations from Supabase, falling back to localStorage if table isn't created yet
+        if (!textRes.error && textRes.data) {
+          setTextAnnotations(textRes.data as TextAnnotation[]);
+        } else if (typeof window !== "undefined") {
+          try {
+            const cached = window.localStorage.getItem(
+              `inkread_texts_${bookId}`
+            );
+            if (cached) {
+              setTextAnnotations(JSON.parse(cached) as TextAnnotation[]);
+            }
+          } catch {
+            // ignore parse errors
+          }
+        }
+
+        const startPage = Math.max(1, loadedBook.last_page || 1);
+        setCurrentPage(startPage);
+        setPageInput(String(startPage));
+        setVisiblePages(
+          new Set([Math.max(1, startPage - 1), startPage, startPage + 1])
+        );
+
+        setStatusText("Downloading PDF from Google Drive... 0%");
+        const buffer = await downloadPdfFromDrive(
+          loadedBook.drive_file_id,
+          (pct) => {
+            if (!cancelled) {
+              setStatusText(`Loading PDF... ${pct}%`);
+            }
+          }
+        );
+
+        if (cancelled) return;
+        setStatusText("Preparing pages...");
+
+        const pdfjs = await getPdfJs();
+        const task = pdfjs.getDocument({
+          data: new Uint8Array(buffer.slice(0)),
+        });
+        loadingTask = task;
+
+        const doc = await task.promise;
+        if (cancelled) return;
+
+        const firstPage = await doc.getPage(1);
+        const vp = firstPage.getViewport({ scale: 1 });
+        firstPage.cleanup();
+
+        const containerWidth = scrollContainerRef.current?.clientWidth ?? 800;
+        const autoFitScale = Math.min(
+          1.25,
+          Math.max(0.55, (containerWidth - 36) / vp.width)
+        );
+        setZoom(autoFitScale);
+
+        setBasePageSize({
+          width: Math.floor(vp.width),
+          height: Math.floor(vp.height),
+        });
+        setTotalPages(doc.numPages);
+        setPdfDoc(doc);
+        setStatusText("");
+
+        await supabase
+          .from("books")
+          .update({ last_opened_at: new Date().toISOString() })
+          .eq("id", loadedBook.id);
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof DriveAuthError) {
+            setNeedsReconnect(true);
+          }
+          setError(
+            err instanceof Error ? err.message : "Failed to open this PDF."
+          );
+          setStatusText("");
+        }
+      }
+    }
+
+    initReader();
+
+    return () => {
+      cancelled = true;
+      if (loadingTask) {
+        loadingTask.destroy().catch(() => {});
+      }
+    };
+  }, [bookId, router, setZoom]);
+
+  // --- Supabase Realtime Subscription (Highlights, Drawings, Text Annotations) ---
+  useEffect(() => {
+    if (!userId || !book?.id) return;
+
+    const activeBookId = book.id;
+    let hasSubscribedOnce = false;
+    setSyncStatus("connecting");
+
+    const channel = supabase
+      .channel(`reader-sync-${activeBookId}`)
+      // Highlights
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "highlights",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as Highlight;
+          setHighlights((prev) => {
+            if (prev.some((h) => h.id === incoming.id)) return prev;
+            const matchIdx = prev.findIndex((h) =>
+              isMatchingTempHighlight(h, incoming)
+            );
+            if (matchIdx !== -1) {
+              return prev.map((h, idx) => (idx === matchIdx ? incoming : h));
+            }
+            return [...prev, incoming];
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "highlights",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as Highlight;
+          setHighlights((prev) => {
+            if (!prev.some((h) => h.id === incoming.id)) {
+              return [...prev, incoming];
+            }
+            return prev.map((h) => (h.id === incoming.id ? incoming : h));
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "highlights",
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          setHighlights((prev) => {
+            if (!prev.some((h) => h.id === deletedId)) return prev;
+            return prev.filter((h) => h.id !== deletedId);
+          });
+        }
+      )
+      // Drawings / Strokes
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "drawings",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as DrawingStroke;
+          setStrokes((prev) => {
+            if (prev.some((s) => s.id === incoming.id)) return prev;
+            const matchIdx = prev.findIndex((s) =>
+              isMatchingTempStroke(s, incoming)
+            );
+            if (matchIdx !== -1) {
+              return prev.map((s, idx) => (idx === matchIdx ? incoming : s));
+            }
+            return [...prev, incoming];
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "drawings",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as DrawingStroke;
+          setStrokes((prev) => {
+            if (!prev.some((s) => s.id === incoming.id)) {
+              return [...prev, incoming];
+            }
+            return prev.map((s) => (s.id === incoming.id ? incoming : s));
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "drawings",
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+
+          if (selectedStrokeIdRef.current === deletedId) {
+            setSelectedStrokeId(null);
+          }
+
+          const storeState = useReaderStore.getState();
+          if (storeState.selectedStrokeIds.includes(deletedId)) {
+            storeState.setGroupSelection(
+              storeState.selectedPage,
+              storeState.selectedStrokeIds.filter((id) => id !== deletedId),
+              storeState.selectedTextIds
+            );
+          }
+
+          setStrokes((prev) => {
+            if (!prev.some((s) => s.id === deletedId)) return prev;
+            return prev.filter((s) => s.id !== deletedId);
+          });
+        }
+      )
+      // Text Annotations
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "text_annotations",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as TextAnnotation;
+          setTextAnnotations((prev) => {
+            if (prev.some((t) => t.id === incoming.id)) return prev;
+            const matchIdx = prev.findIndex((t) =>
+              isMatchingTempText(t, incoming)
+            );
+            if (matchIdx !== -1) {
+              return prev.map((t, idx) => (idx === matchIdx ? incoming : t));
+            }
+            return [...prev, incoming];
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "text_annotations",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as TextAnnotation;
+          setTextAnnotations((prev) => {
+            if (!prev.some((t) => t.id === incoming.id)) {
+              return [...prev, incoming];
+            }
+            return prev.map((t) => (t.id === incoming.id ? incoming : t));
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "text_annotations",
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+
+          const storeState = useReaderStore.getState();
+          if (storeState.selectedTextIds.includes(deletedId)) {
+            storeState.setGroupSelection(
+              storeState.selectedPage,
+              storeState.selectedStrokeIds,
+              storeState.selectedTextIds.filter((id) => id !== deletedId)
+            );
+          }
+
+          setTextAnnotations((prev) => {
+            if (!prev.some((t) => t.id === deletedId)) return prev;
+            return prev.filter((t) => t.id !== deletedId);
+          });
+        }
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          setSyncStatus("live");
+          if (hasSubscribedOnce) {
+            void refreshAnnotationsFromServer();
+          }
+          hasSubscribedOnce = true;
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          setSyncStatus("offline");
+        }
+      });
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refreshAnnotationsFromServer();
+      }
+    };
+
+    const handleOnline = () => {
+      setSyncStatus("connecting");
+      void refreshAnnotationsFromServer();
+    };
+
+    const handleOffline = () => {
+      setSyncStatus("offline");
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, book?.id, refreshAnnotationsFromServer]);
+
+  useEffect(() => {
+    if (!pdfDoc || !book || initialJumpDoneRef.current) return;
+    initialJumpDoneRef.current = true;
+
+    const target = Math.min(totalPages, Math.max(1, book.last_page || 1));
+    if (target > 1) {
+      requestAnimationFrame(() => {
+        const el = pageElementsRef.current.get(target);
+        el?.scrollIntoView({ behavior: "auto", block: "start" });
+      });
+    }
+  }, [pdfDoc, book, totalPages]);
+
+  useEffect(() => {
+    if (!book || !pdfDoc) return;
+    setPageInput(String(currentPage));
+
+    const timer = setTimeout(() => {
+      supabase
+        .from("books")
+        .update({
+          last_page: currentPage,
+          last_opened_at: new Date().toISOString(),
+        })
+        .eq("id", book.id)
+        .then(() => {});
+    }, 900);
+
+    return () => clearTimeout(timer);
+  }, [currentPage, book, pdfDoc]);
+
+  const jumpToPage = useCallback(
+    (target: number) => {
+      const clamped = Math.min(totalPages, Math.max(1, target));
+      setCurrentPage(clamped);
+      setPageInput(String(clamped));
+      setVisiblePages((prev) => {
+        const next = new Set(prev);
+        next.add(clamped);
+        if (clamped > 1) next.add(clamped - 1);
+        if (clamped < totalPages) next.add(clamped + 1);
+        return next;
+      });
+      const el = pageElementsRef.current.get(clamped);
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    [totalPages]
+  );
+
+  const handleFitWidth = () => {
+    const containerWidth = scrollContainerRef.current?.clientWidth ?? 800;
+    const fit = (containerWidth - 32) / basePageSize.width;
+    setZoom(fit);
+  };
+
+  // --- Persistence Helpers ---
+
+  const persistHighlight = useCallback(
+    async (item: Highlight) => {
+      if (!userId || !book) return;
+      const tempId = item.id;
+      const { data, error: insertError } = await supabase
+        .from("highlights")
+        .insert({
+          user_id: userId,
+          book_id: book.id,
+          page_number: item.page_number,
+          text_content: item.text_content,
+          color: item.color,
+          rects: item.rects,
+        })
+        .select("*")
+        .single();
+
+      if (!insertError && data) {
+        const saved = data as Highlight;
+        if (deletedTempIdsRef.current.has(tempId)) {
+          deletedTempIdsRef.current.delete(tempId);
+          setHighlights((prev) =>
+            prev.filter((h) => h.id !== tempId && h.id !== saved.id)
+          );
+          await supabase.from("highlights").delete().eq("id", saved.id);
+          return;
+        }
+        setHighlights((prev) => reconcileSavedItem(prev, tempId, saved));
+        const swapId = (stack: HistoryAction[]) =>
+          stack.map((act) =>
+            (act.kind === "add-highlight" || act.kind === "remove-highlight") &&
+            act.item.id === tempId
+              ? { ...act, item: saved }
+              : act
+          );
+        setUndoStack(swapId);
+        setRedoStack(swapId);
+      } else {
+        setHighlights((prev) => prev.filter((h) => h.id !== tempId));
+      }
+    },
+    [userId, book]
+  );
+
+  const persistStroke = useCallback(
+    async (item: DrawingStroke): Promise<DrawingStroke | null> => {
+      if (!userId || !book) return null;
+      const tempId = item.id;
+      const { data, error: insertError } = await supabase
+        .from("drawings")
+        .insert({
+          user_id: userId,
+          book_id: book.id,
+          page_number: item.page_number,
+          color: item.color,
+          stroke_width: item.stroke_width,
+          points: item.points,
+        })
+        .select("*")
+        .single();
+
+      if (!insertError && data) {
+        const saved = data as DrawingStroke;
+        if (deletedTempIdsRef.current.has(tempId)) {
+          deletedTempIdsRef.current.delete(tempId);
+          setStrokes((prev) =>
+            prev.filter((s) => s.id !== tempId && s.id !== saved.id)
+          );
+          await supabase.from("drawings").delete().eq("id", saved.id);
+          return null;
+        }
+
+        const latestLocal = strokesRef.current.find((s) => s.id === tempId);
+        const finalStroke: DrawingStroke = latestLocal
+          ? {
+              ...saved,
+              color: latestLocal.color,
+              points: latestLocal.points,
+            }
+          : saved;
+
+        if (
+          latestLocal &&
+          (latestLocal.color !== saved.color ||
+            latestLocal.points !== saved.points)
+        ) {
+          void supabase
+            .from("drawings")
+            .update({
+              color: finalStroke.color,
+              points: finalStroke.points,
+            })
+            .eq("id", saved.id);
+        }
+
+        setStrokes((prev) => reconcileSavedItem(prev, tempId, finalStroke));
+        if (selectedStrokeIdRef.current === tempId) {
+          setSelectedStrokeId(finalStroke.id);
+        }
+
+        const storeState = useReaderStore.getState();
+        if (storeState.selectedStrokeIds.includes(tempId)) {
+          storeState.setGroupSelection(
+            storeState.selectedPage,
+            storeState.selectedStrokeIds.map((id) =>
+              id === tempId ? finalStroke.id : id
+            ),
+            storeState.selectedTextIds
+          );
+        }
+
+        const swapId = (stack: HistoryAction[]) =>
+          stack.map((act) => {
+            if (
+              (act.kind === "add-stroke" || act.kind === "remove-stroke") &&
+              act.item.id === tempId
+            ) {
+              return { ...act, item: { ...act.item, id: finalStroke.id } };
+            }
+            if (act.kind === "update-stroke") {
+              return {
+                ...act,
+                before:
+                  act.before.id === tempId
+                    ? { ...act.before, id: finalStroke.id }
+                    : act.before,
+                after:
+                  act.after.id === tempId
+                    ? { ...act.after, id: finalStroke.id }
+                    : act.after,
+              };
+            }
+            return act;
+          });
+        setUndoStack(swapId);
+        setRedoStack(swapId);
+        return finalStroke;
+      } else {
+        setStrokes((prev) => prev.filter((s) => s.id !== tempId));
+        if (selectedStrokeIdRef.current === tempId) {
+          setSelectedStrokeId(null);
+        }
+        return null;
+      }
+    },
+    [userId, book]
+  );
+
+  const persistTextAnnotation = useCallback(
+    async (item: TextAnnotation): Promise<TextAnnotation> => {
+      if (!userId || !book) return item;
+      const tempId = item.id;
+      const { data, error: insertError } = await supabase
+        .from("text_annotations")
+        .insert({
+          user_id: userId,
+          book_id: book.id,
+          page_number: item.page_number,
+          x: item.x,
+          y: item.y,
+          text: item.text,
+          color: item.color,
+          font_size: item.font_size,
+        })
+        .select("*")
+        .single();
+
+      // If table does not exist yet in Supabase, keep optimistic item (already saved in localStorage)
+      if (insertError || !data) {
+        return item;
+      }
+
+      const saved = data as TextAnnotation;
+      if (deletedTempIdsRef.current.has(tempId)) {
+        deletedTempIdsRef.current.delete(tempId);
+        setTextAnnotations((prev) =>
+          prev.filter((t) => t.id !== tempId && t.id !== saved.id)
+        );
+        await supabase.from("text_annotations").delete().eq("id", saved.id);
+        return saved;
+      }
+
+      const latestLocal = textAnnotationsRef.current.find(
+        (t) => t.id === tempId
+      );
+      const finalItem: TextAnnotation = latestLocal
+        ? {
+            ...saved,
+            x: latestLocal.x,
+            y: latestLocal.y,
+            text: latestLocal.text,
+            color: latestLocal.color,
+            font_size: latestLocal.font_size,
+          }
+        : saved;
+
+      if (
+        latestLocal &&
+        (latestLocal.x !== saved.x ||
+          latestLocal.y !== saved.y ||
+          latestLocal.text !== saved.text ||
+          latestLocal.color !== saved.color ||
+          latestLocal.font_size !== saved.font_size)
+      ) {
+        void supabase
+          .from("text_annotations")
+          .update({
+            x: finalItem.x,
+            y: finalItem.y,
+            text: finalItem.text,
+            color: finalItem.color,
+            font_size: finalItem.font_size,
+          })
+          .eq("id", saved.id);
+      }
+
+      setTextAnnotations((prev) => reconcileSavedItem(prev, tempId, finalItem));
+
+      const storeState = useReaderStore.getState();
+      if (storeState.selectedTextIds.includes(tempId)) {
+        storeState.setGroupSelection(
+          storeState.selectedPage,
+          storeState.selectedStrokeIds,
+          storeState.selectedTextIds.map((id) =>
+            id === tempId ? finalItem.id : id
+          )
+        );
+      }
+
+      const swapId = (stack: HistoryAction[]) =>
+        stack.map((act) => {
+          if (
+            (act.kind === "add-text" || act.kind === "remove-text") &&
+            act.item.id === tempId
+          ) {
+            return { ...act, item: { ...act.item, id: finalItem.id } };
+          }
+          if (act.kind === "update-text") {
+            return {
+              ...act,
+              before:
+                act.before.id === tempId
+                  ? { ...act.before, id: finalItem.id }
+                  : act.before,
+              after:
+                act.after.id === tempId
+                  ? { ...act.after, id: finalItem.id }
+                  : act.after,
+            };
+          }
+          return act;
+        });
+      setUndoStack(swapId);
+      setRedoStack(swapId);
+      return finalItem;
+    },
+    [userId, book]
+  );
+
+  const removeHighlightRecord = useCallback(async (id: string) => {
+    if (id.startsWith("temp-")) {
+      deletedTempIdsRef.current.add(id);
+    } else {
+      await supabase.from("highlights").delete().eq("id", id);
+    }
+  }, []);
+
+  const removeStrokeRecord = useCallback(async (id: string) => {
+    if (id.startsWith("temp-")) {
+      deletedTempIdsRef.current.add(id);
+    } else {
+      await supabase.from("drawings").delete().eq("id", id);
+    }
+  }, []);
+
+  const removeTextRecord = useCallback(async (id: string) => {
+    if (id.startsWith("temp-")) {
+      deletedTempIdsRef.current.add(id);
+    } else {
+      await supabase.from("text_annotations").delete().eq("id", id);
+    }
+  }, []);
+
+  // --- Highlight Handlers ---
+  const handleCreateHighlight = useCallback(
+    async (payload: {
+      pageNumber: number;
+      textContent: string;
+      color: string;
+      rects: HighlightRect[];
+    }) => {
+      if (!userId || !book) return;
+
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const optimisticHighlight: Highlight = {
+        id: tempId,
+        user_id: userId,
+        book_id: book.id,
+        page_number: payload.pageNumber,
+        text_content: payload.textContent,
+        color: payload.color,
+        rects: payload.rects,
+        note: null,
+        created_at: new Date().toISOString(),
+      };
+
+      setHighlights((prev) => [...prev, optimisticHighlight]);
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "add-highlight", item: optimisticHighlight },
+      ]);
+      setRedoStack([]);
+
+      await persistHighlight(optimisticHighlight);
+    },
+    [userId, book, persistHighlight]
+  );
+
+  const handleDeleteHighlight = useCallback(
+    async (id: string) => {
+      const target = highlightsRef.current.find((h) => h.id === id);
+      if (!target) return;
+
+      setHighlights((prev) => prev.filter((h) => h.id !== id));
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "remove-highlight", item: target },
+      ]);
+      setRedoStack([]);
+
+      await removeHighlightRecord(id);
+    },
+    [removeHighlightRecord]
+  );
+
+  // --- Stroke Handlers ---
+  const handleCreateStroke = useCallback(
+    async (payload: {
+      pageNumber: number;
+      color: string;
+      strokeWidth: number;
+      points: StrokePoint[];
+    }): Promise<DrawingStroke | null> => {
+      if (!userId || !book) return null;
+
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const optimisticStroke: DrawingStroke = {
+        id: tempId,
+        user_id: userId,
+        book_id: book.id,
+        page_number: payload.pageNumber,
+        color: payload.color,
+        stroke_width: payload.strokeWidth,
+        points: payload.points,
+        created_at: new Date().toISOString(),
+      };
+
+      setStrokes((prev) => [...prev, optimisticStroke]);
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "add-stroke", item: optimisticStroke },
+      ]);
+      setRedoStack([]);
+
+      void persistStroke(optimisticStroke);
+      return optimisticStroke;
+    },
+    [userId, book, persistStroke]
+  );
+
+  const handleUpdateStroke = useCallback(
+    async (
+      id: string,
+      updates: { color?: string; points?: StrokePoint[] }
+    ) => {
+      const before = strokesRef.current.find((s) => s.id === id);
+      if (!before) return;
+
+      const after: DrawingStroke = {
+        ...before,
+        color: updates.color ?? before.color,
+        points: updates.points ?? before.points,
+      };
+
+      setStrokes((prev) => prev.map((s) => (s.id === id ? after : s)));
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "update-stroke", before, after },
+      ]);
+      setRedoStack([]);
+
+      if (!id.startsWith("temp-")) {
+        await supabase
+          .from("drawings")
+          .update({
+            color: after.color,
+            points: after.points,
+          })
+          .eq("id", id);
+      }
+    },
+    []
+  );
+
+  const handleDeleteStroke = useCallback(
+    async (id: string) => {
+      const target = strokesRef.current.find((s) => s.id === id);
+      if (!target) return;
+
+      if (selectedStrokeIdRef.current === id) {
+        setSelectedStrokeId(null);
+      }
+
+      setStrokes((prev) => prev.filter((s) => s.id !== id));
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "remove-stroke", item: target },
+      ]);
+      setRedoStack([]);
+
+      await removeStrokeRecord(id);
+    },
+    [removeStrokeRecord]
+  );
+
+  // --- Text Annotation Handlers ---
+  const handleCreateTextAnnotation = useCallback(
+    async (payload: {
+      pageNumber: number;
+      x: number;
+      y: number;
+      text: string;
+      color: string;
+      fontSize: number;
+    }): Promise<TextAnnotation | null> => {
+      if (!userId || !book) return null;
+
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const optimisticText: TextAnnotation = {
+        id: tempId,
+        user_id: userId,
+        book_id: book.id,
+        page_number: payload.pageNumber,
+        x: payload.x,
+        y: payload.y,
+        text: payload.text,
+        color: payload.color,
+        font_size: payload.fontSize,
+        created_at: new Date().toISOString(),
+      };
+
+      setTextAnnotations((prev) => [...prev, optimisticText]);
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "add-text", item: optimisticText },
+      ]);
+      setRedoStack([]);
+
+      void persistTextAnnotation(optimisticText);
+      return optimisticText;
+    },
+    [userId, book, persistTextAnnotation]
+  );
+
+  const handleUpdateTextAnnotation = useCallback(
+    async (
+      id: string,
+      updates: {
+        x?: number;
+        y?: number;
+        text?: string;
+        color?: string;
+        font_size?: number;
+      }
+    ) => {
+      const before = textAnnotationsRef.current.find((t) => t.id === id);
+      if (!before) return;
+
+      const after: TextAnnotation = {
+        ...before,
+        x: updates.x ?? before.x,
+        y: updates.y ?? before.y,
+        text: updates.text ?? before.text,
+        color: updates.color ?? before.color,
+        font_size: updates.font_size ?? before.font_size,
+      };
+
+      setTextAnnotations((prev) => prev.map((t) => (t.id === id ? after : t)));
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "update-text", before, after },
+      ]);
+      setRedoStack([]);
+
+      if (!id.startsWith("temp-")) {
+        await supabase
+          .from("text_annotations")
+          .update({
+            x: after.x,
+            y: after.y,
+            text: after.text,
+            color: after.color,
+            font_size: after.font_size,
+          })
+          .eq("id", id);
+      }
+    },
+    []
+  );
+
+  const handleDeleteTextAnnotation = useCallback(
+    async (id: string) => {
+      const target = textAnnotationsRef.current.find((t) => t.id === id);
+      if (!target) return;
+
+      setTextAnnotations((prev) => prev.filter((t) => t.id !== id));
+      setUndoStack((prev) => [
+        ...prev,
+        { kind: "remove-text", item: target },
+      ]);
+      setRedoStack([]);
+
+      await removeTextRecord(id);
+    },
+    [removeTextRecord]
+  );
+
+  // --- Undo Handler ---
+  const handleUndo = useCallback(async () => {
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+
+    const action = stack[stack.length - 1];
+    const nextUndo = stack.slice(0, -1);
+    undoStackRef.current = nextUndo;
+    setUndoStack(nextUndo);
+    setRedoStack((prev) => [...prev, action]);
+
+    const targetPage =
+      action.kind === "update-stroke" || action.kind === "update-text"
+        ? action.before.page_number
+        : action.item.page_number;
+
+    if (targetPage !== currentPage) {
+      jumpToPage(targetPage);
+    }
+
+    if (action.kind === "add-highlight") {
+      setHighlights((prev) => prev.filter((h) => h.id !== action.item.id));
+      await removeHighlightRecord(action.item.id);
+    } else if (action.kind === "remove-highlight") {
+      const restored: Highlight = {
+        ...action.item,
+        id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      setHighlights((prev) => [...prev, restored]);
+      const updateActionItem = (list: HistoryAction[]) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a));
+      setRedoStack(updateActionItem);
+      await persistHighlight(restored);
+    } else if (action.kind === "add-stroke") {
+      if (selectedStrokeIdRef.current === action.item.id) {
+        setSelectedStrokeId(null);
+      }
+      setStrokes((prev) => prev.filter((s) => s.id !== action.item.id));
+      await removeStrokeRecord(action.item.id);
+    } else if (action.kind === "remove-stroke") {
+      const restored: DrawingStroke = {
+        ...action.item,
+        id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      setStrokes((prev) => [...prev, restored]);
+      const updateActionItem = (list: HistoryAction[]) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a));
+      setRedoStack(updateActionItem);
+      await persistStroke(restored);
+    } else if (action.kind === "update-stroke") {
+      setStrokes((prev) =>
+        prev.map((s) => (s.id === action.before.id ? action.before : s))
+      );
+      if (!action.before.id.startsWith("temp-")) {
+        await supabase
+          .from("drawings")
+          .update({
+            color: action.before.color,
+            points: action.before.points,
+          })
+          .eq("id", action.before.id);
+      }
+    } else if (action.kind === "add-text") {
+      setTextAnnotations((prev) => prev.filter((t) => t.id !== action.item.id));
+      await removeTextRecord(action.item.id);
+    } else if (action.kind === "remove-text") {
+      const restored: TextAnnotation = {
+        ...action.item,
+        id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      setTextAnnotations((prev) => [...prev, restored]);
+      const updateActionItem = (list: HistoryAction[]) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a));
+      setRedoStack(updateActionItem);
+      await persistTextAnnotation(restored);
+    } else if (action.kind === "update-text") {
+      setTextAnnotations((prev) =>
+        prev.map((t) => (t.id === action.before.id ? action.before : t))
+      );
+      if (!action.before.id.startsWith("temp-")) {
+        await supabase
+          .from("text_annotations")
+          .update({
+            x: action.before.x,
+            y: action.before.y,
+            text: action.before.text,
+            color: action.before.color,
+            font_size: action.before.font_size,
+          })
+          .eq("id", action.before.id);
+      }
+    }
+  }, [
+    currentPage,
+    jumpToPage,
+    persistHighlight,
+    persistStroke,
+    persistTextAnnotation,
+    removeHighlightRecord,
+    removeStrokeRecord,
+    removeTextRecord,
+  ]);
+
+  // --- Redo Handler ---
+  const handleRedo = useCallback(async () => {
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+
+    const action = stack[stack.length - 1];
+    const nextRedo = stack.slice(0, -1);
+    redoStackRef.current = nextRedo;
+    setRedoStack(nextRedo);
+    setUndoStack((prev) => [...prev, action]);
+
+    const targetPage =
+      action.kind === "update-stroke" || action.kind === "update-text"
+        ? action.after.page_number
+        : action.item.page_number;
+
+    if (targetPage !== currentPage) {
+      jumpToPage(targetPage);
+    }
+
+    if (action.kind === "add-highlight") {
+      const restored: Highlight = {
+        ...action.item,
+        id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      setHighlights((prev) => [...prev, restored]);
+      const updateActionItem = (list: HistoryAction[]) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a));
+      setUndoStack(updateActionItem);
+      await persistHighlight(restored);
+    } else if (action.kind === "remove-highlight") {
+      setHighlights((prev) => prev.filter((h) => h.id !== action.item.id));
+      await removeHighlightRecord(action.item.id);
+    } else if (action.kind === "add-stroke") {
+      const restored: DrawingStroke = {
+        ...action.item,
+        id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      setStrokes((prev) => [...prev, restored]);
+      const updateActionItem = (list: HistoryAction[]) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a));
+      setUndoStack(updateActionItem);
+      await persistStroke(restored);
+    } else if (action.kind === "remove-stroke") {
+      if (selectedStrokeIdRef.current === action.item.id) {
+        setSelectedStrokeId(null);
+      }
+      setStrokes((prev) => prev.filter((s) => s.id !== action.item.id));
+      await removeStrokeRecord(action.item.id);
+    } else if (action.kind === "update-stroke") {
+      setStrokes((prev) =>
+        prev.map((s) => (s.id === action.after.id ? action.after : s))
+      );
+      if (!action.after.id.startsWith("temp-")) {
+        await supabase
+          .from("drawings")
+          .update({
+            color: action.after.color,
+            points: action.after.points,
+          })
+          .eq("id", action.after.id);
+      }
+    } else if (action.kind === "add-text") {
+      const restored: TextAnnotation = {
+        ...action.item,
+        id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      setTextAnnotations((prev) => [...prev, restored]);
+      const updateActionItem = (list: HistoryAction[]) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a));
+      setUndoStack(updateActionItem);
+      await persistTextAnnotation(restored);
+    } else if (action.kind === "remove-text") {
+      setTextAnnotations((prev) => prev.filter((t) => t.id !== action.item.id));
+      await removeTextRecord(action.item.id);
+    } else if (action.kind === "update-text") {
+      setTextAnnotations((prev) =>
+        prev.map((t) => (t.id === action.after.id ? action.after : t))
+      );
+      if (!action.after.id.startsWith("temp-")) {
+        await supabase
+          .from("text_annotations")
+          .update({
+            x: action.after.x,
+            y: action.after.y,
+            text: action.after.text,
+            color: action.after.color,
+            font_size: action.after.font_size,
+          })
+          .eq("id", action.after.id);
+      }
+    }
+  }, [
+    currentPage,
+    jumpToPage,
+    persistHighlight,
+    persistStroke,
+    persistTextAnnotation,
+    removeHighlightRecord,
+    removeStrokeRecord,
+    removeTextRecord,
+  ]);
+
+  // Keyboard shortcuts: Ctrl/Cmd+Z for Undo, Ctrl/Cmd+Y or Cmd+Shift+Z for Redo
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+
+      if (e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        void handleUndo();
+      } else if (
+        e.key.toLowerCase() === "y" ||
+        (e.key.toLowerCase() === "z" && e.shiftKey)
+      ) {
+        e.preventDefault();
+        void handleRedo();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  const highlightsByPage = useMemo(() => {
+    const map = new Map<number, Highlight[]>();
+    for (const h of highlights) {
+      const list = map.get(h.page_number) ?? [];
+      list.push(h);
+      map.set(h.page_number, list);
+    }
+    return map;
+  }, [highlights]);
+
+  const strokesByPage = useMemo(() => {
+    const map = new Map<number, DrawingStroke[]>();
+    for (const s of strokes) {
+      const list = map.get(s.page_number) ?? [];
+      list.push(s);
+      map.set(s.page_number, list);
+    }
+    return map;
+  }, [strokes]);
+
+  const textsByPage = useMemo(() => {
+    const map = new Map<number, TextAnnotation[]>();
+    for (const t of textAnnotations) {
+      const list = map.get(t.page_number) ?? [];
+      list.push(t);
+      map.set(t.page_number, list);
+    }
+    return map;
+  }, [textAnnotations]);
+
+  const registerElement = useCallback(
+    (page: number, el: HTMLDivElement | null) => {
+      if (el) pageElementsRef.current.set(page, el);
+      else pageElementsRef.current.delete(page);
+    },
+    []
+  );
+
+  const handleVisibilityChange = useCallback(
+    (page: number, visible: boolean) => {
+      setVisiblePages((prev) => {
+        const has = prev.has(page);
+        if (has === visible) return prev;
+        const next = new Set(prev);
+        if (visible) next.add(page);
+        else next.delete(page);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      !target?.closest("[data-stroke-popup]") &&
+      !target?.closest("[data-stroke-selection]") &&
+      !target?.closest("[data-text-annotation]") &&
+      !target?.closest("[data-text-editor]")
+    ) {
+      setSelectedStrokeId(null);
+      clearAllSelections();
+    }
+  };
+
+  const handleStageMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (activeTool !== "hand" || !scrollContainerRef.current) return;
+    isPanningRef.current = true;
+    panStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      scrollLeft: scrollContainerRef.current.scrollLeft,
+      scrollTop: scrollContainerRef.current.scrollTop,
+    };
+  };
+
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isPanningRef.current || !scrollContainerRef.current) return;
+    const dx = e.clientX - panStartRef.current.x;
+    const dy = e.clientY - panStartRef.current.y;
+    scrollContainerRef.current.scrollLeft = panStartRef.current.scrollLeft - dx;
+    scrollContainerRef.current.scrollTop = panStartRef.current.scrollTop - dy;
+  };
+
+  const handleStageMouseUp = () => {
+    isPanningRef.current = false;
+  };
+
+  const handleReconnectDrive = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/read/${bookId}`,
+        scopes: "https://www.googleapis.com/auth/drive.file",
+        queryParams: { access_type: "offline", prompt: "consent" },
+      },
+    });
+  };
+
+  const primaryTools: {
+    id: ReaderTool;
+    label: string;
+    icon: typeof MousePointer2;
+  }[] = [
+    { id: "select", label: "Select", icon: MousePointer2 },
+    { id: "hand", label: "Hand Pan", icon: Hand },
+    { id: "highlight", label: "Highlight", icon: Highlighter },
+    { id: "pen", label: "Pen", icon: Pen },
+    { id: "text", label: "Type", icon: Type },
+    { id: "lasso", label: "Group Select", icon: Scan },
+  ];
+
+  const activeEraserLabel =
+    eraserMode === "stroke"
+      ? "Stroke"
+      : eraserMode === "pixel"
+        ? "Pixel"
+        : "Area";
+
+  const totalCopiedCount = copiedStrokes.length + copiedTexts.length;
+
+  const pageNumbers = useMemo(
+    () => Array.from({ length: totalPages }, (_, i) => i + 1),
+    [totalPages]
+  );
+
+  return (
+    <div
+      className="flex h-dvh flex-col overflow-hidden"
+      style={{
+        backgroundColor: "var(--reader-stage)",
+        color: "var(--text-primary)",
+      }}
+    >
+      {/* Reader Top Bar */}
+      <header
+        className="z-30 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        {/* Left: Back + Title + Page Jump */}
+        <div className="flex min-w-0 items-center gap-2">
+          <Link
+            href="/"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-opacity hover:opacity-80"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+            title="Back to Library"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+
+          <div className="min-w-0 max-w-[140px] sm:max-w-[220px]">
+            <h1 className="truncate text-sm font-semibold leading-tight">
+              {book?.title ?? "Loading..."}
+            </h1>
+            {pdfDoc && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number(pageInput);
+                  if (!Number.isNaN(parsed)) jumpToPage(parsed);
+                }}
+                className="mt-0.5 flex items-center gap-1 text-[11px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <span>Page</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  className="w-11 rounded border px-1 py-0.5 text-center text-[11px] font-medium outline-none"
+                  style={{
+                    backgroundColor: "var(--bg-elevated)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+                <span>of {totalPages}</span>
+              </form>
+            )}
+          </div>
+        </div>
+
+        {/* Center: Annotation Tools + 3-Mode Eraser + Paste + Undo/Redo */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className="inline-flex items-center gap-1 rounded-xl border p-1"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            {primaryTools.map(({ id, label, icon: Icon }) => {
+              const active = activeTool === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={label}
+                  onClick={() => setActiveTool(id)}
+                  className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all"
+                  style={{
+                    backgroundColor: active ? "var(--bg-surface)" : "transparent",
+                    color: active ? "var(--accent)" : "var(--text-secondary)",
+                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                  }}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden md:inline">{label}</span>
+                </button>
+              );
+            })}
+
+            {/* 3-Mode Eraser Button + Popover */}
+            <div ref={eraserMenuRef} className="relative">
+              <button
+                type="button"
+                title="Eraser options (Single Stroke, Partial/Pixel, Area)"
+                onClick={() => {
+                  if (activeTool === "eraser") {
+                    setEraserMenuOpen((o) => !o);
+                  } else {
+                    setActiveTool("eraser");
+                    setEraserMenuOpen(true);
+                  }
+                }}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all"
+                style={{
+                  backgroundColor:
+                    activeTool === "eraser"
+                      ? "var(--bg-surface)"
+                      : "transparent",
+                  color:
+                    activeTool === "eraser"
+                      ? "#ef4444"
+                      : "var(--text-secondary)",
+                  boxShadow:
+                    activeTool === "eraser"
+                      ? "0 1px 2px rgba(0,0,0,0.08)"
+                      : "none",
+                }}
+              >
+                <Eraser className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden md:inline">
+                  Eraser ({activeEraserLabel})
+                </span>
+                <ChevronDown className="h-3 w-3 opacity-75" />
+              </button>
+
+              {eraserMenuOpen && (
+                <div
+                  className="absolute right-0 top-full z-50 mt-2 w-60 rounded-xl border p-2 shadow-2xl backdrop-blur-md"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  <div className="flex flex-col gap-1">
+                    {ERASER_OPTIONS.map((opt) => {
+                      const isSelected = eraserMode === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          onClick={() => {
+                            setActiveTool("eraser");
+                            setEraserMode(opt.mode);
+                            if (opt.mode !== "pixel") setEraserMenuOpen(false);
+                          }}
+                          className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors"
+                          style={{
+                            backgroundColor: isSelected
+                              ? "var(--bg-elevated)"
+                              : "transparent",
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          <span className="mt-0.5 shrink-0">
+                            {opt.mode === "stroke" && (
+                              <Trash2 className="h-4 w-4 text-red-500" />
+                            )}
+                            {opt.mode === "pixel" && (
+                              <Scissors className="h-4 w-4 text-red-500" />
+                            )}
+                            {opt.mode === "area" && (
+                              <BoxSelect className="h-4 w-4 text-red-500" />
+                            )}
+                          </span>
+                          <span className="flex flex-col">
+                            <span className="text-xs font-semibold">
+                              {opt.label}
+                            </span>
+                            <span className="text-[10px] opacity-70">
+                              {opt.desc}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {eraserMode === "pixel" && (
+                    <div
+                      className="mt-2 border-t pt-2"
+                      style={{ borderColor: "var(--border-subtle)" }}
+                    >
+                      <div className="mb-1 flex items-center justify-between text-[11px]">
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          Pixel Eraser Size
+                        </span>
+                        <span className="font-mono font-semibold">
+                          {eraserSize}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={8}
+                        max={44}
+                        value={eraserSize}
+                        onChange={(e) => setEraserSize(Number(e.target.value))}
+                        className="w-full accent-red-500"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Paste Copied Ink / Text onto Current Page */}
+          {totalCopiedCount > 0 && (
+            <button
+              type="button"
+              onClick={triggerPasteOnCurrentPage}
+              title="Paste copied annotations onto current page (Ctrl+V)"
+              className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-85"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--accent)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              <span>Paste ({totalCopiedCount})</span>
+            </button>
+          )}
+
+          {/* Undo & Redo Controls */}
+          <div
+            className="inline-flex items-center gap-0.5 rounded-xl border p-1"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => void handleUndo()}
+              disabled={undoStack.length === 0}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+              className="flex items-center justify-center rounded-lg p-1.5 transition-opacity hover:opacity-80 disabled:opacity-35"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRedo()}
+              disabled={redoStack.length === 0}
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+              className="flex items-center justify-center rounded-lg p-1.5 transition-opacity hover:opacity-80 disabled:opacity-35"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Highlight Color Swatches */}
+          {activeTool === "highlight" && (
+            <div
+              className="flex items-center gap-1.5 rounded-xl border px-2 py-1.5"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {HIGHLIGHT_COLORS.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  title={c.label}
+                  onClick={() => setHighlightColor(c.value)}
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-110"
+                  style={{
+                    backgroundColor: c.swatch,
+                    outline:
+                      highlightColor === c.value
+                        ? "2px solid var(--text-primary)"
+                        : "none",
+                    outlineOffset: "1px",
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Pen Color Swatches */}
+          {activeTool === "pen" && (
+            <div
+              className="flex items-center gap-1.5 rounded-xl border px-2 py-1.5"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {PEN_COLORS.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => setPenColor(hex)}
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-110"
+                  style={{
+                    backgroundColor: hex,
+                    outline:
+                      penColor === hex
+                        ? "2px solid var(--text-primary)"
+                        : "none",
+                    outlineOffset: "1px",
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Type Tool Color & Font Size Bar */}
+          {activeTool === "text" && (
+            <div
+              className="flex items-center gap-1.5 rounded-xl border px-2 py-1.5"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {TEXT_COLORS.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  title={`Text color: ${hex}`}
+                  onClick={() => setTextColor(hex)}
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-110"
+                  style={{
+                    backgroundColor: hex,
+                    outline:
+                      textColor.toLowerCase() === hex.toLowerCase()
+                        ? "2px solid var(--text-primary)"
+                        : "none",
+                    outlineOffset: "1px",
+                  }}
+                />
+              ))}
+
+              <div
+                className="mx-0.5 h-3.5 w-px"
+                style={{ backgroundColor: "var(--border-subtle)" }}
+              />
+
+              <button
+                type="button"
+                onClick={() => setTextFontSize(textFontSize - 2)}
+                title="Smaller text"
+                className="rounded px-1 text-[11px] font-semibold hover:opacity-80"
+              >
+                A-
+              </button>
+              <span className="min-w-[26px] text-center font-mono text-[10px]">
+                {textFontSize}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTextFontSize(textFontSize + 2)}
+                title="Larger text"
+                className="rounded px-1 text-[11px] font-semibold hover:opacity-80"
+              >
+                A+
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Realtime Status + Zoom + Theme Switcher */}
+        <div className="flex items-center gap-1.5">
+          {book && (
+            <div
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+              title={
+                syncStatus === "live"
+                  ? "Annotations sync in real time across devices"
+                  : syncStatus === "connecting"
+                    ? "Connecting to real-time sync..."
+                    : "Real-time sync disconnected; changes will catch up on reconnect"
+              }
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  syncStatus === "live"
+                    ? "bg-emerald-500"
+                    : syncStatus === "connecting"
+                      ? "animate-pulse bg-amber-400"
+                      : "bg-red-500"
+                }`}
+              />
+              <span>
+                {syncStatus === "live"
+                  ? "Live"
+                  : syncStatus === "connecting"
+                    ? "Syncing"
+                    : "Offline"}
+              </span>
+            </div>
+          )}
+
+          <div
+            className="hidden sm:inline-flex items-center gap-1 rounded-xl border px-1.5 py-1 text-xs"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={zoomOut}
+              title="Zoom out (Ctrl + Scroll Down)"
+              className="rounded-lg p-1 hover:opacity-75"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <span className="min-w-[42px] text-center font-medium">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={zoomIn}
+              title="Zoom in (Ctrl + Scroll Up)"
+              className="rounded-lg p-1 hover:opacity-75"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleFitWidth}
+              title="Fit to width"
+              className="rounded-lg p-1 hover:opacity-75"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <ThemeSwitcher compact />
+        </div>
+      </header>
+
+      {/* Main Reader Viewport */}
+      <div
+        ref={scrollContainerRef}
+        onPointerDown={handleStagePointerDown}
+        onMouseDown={handleStageMouseDown}
+        onMouseMove={handleStageMouseMove}
+        onMouseUp={handleStageMouseUp}
+        onMouseLeave={handleStageMouseUp}
+        className="flex-1 overflow-auto px-3 py-6 sm:px-6"
+        style={{
+          cursor: activeTool === "hand" ? "grab" : "default",
+        }}
+      >
+        {statusText && !error && (
+          <div className="flex h-full flex-col items-center justify-center gap-3">
+            <Loader2
+              className="h-7 w-7 animate-spin"
+              style={{ color: "var(--accent)" }}
+            />
+            <p
+              className="text-sm font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {statusText}
+            </p>
+          </div>
+        )}
+
+        {error && (
+          <div className="mx-auto mt-16 max-w-md rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-center text-sm text-red-500">
+            <p className="font-semibold mb-2">Could not open book</p>
+            <p className="text-xs opacity-90 mb-4">{error}</p>
+            <div className="flex justify-center gap-2">
+              {needsReconnect && (
+                <button
+                  type="button"
+                  onClick={handleReconnectDrive}
+                  className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white"
+                >
+                  Reconnect Google Drive
+                </button>
+              )}
+              <Link
+                href="/"
+                className="rounded-xl border px-4 py-2 text-xs font-medium"
+                style={{
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                Back to Library
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {pdfDoc && !error && (
+          <div className="flex flex-col items-center gap-5 pb-16">
+            {pageNumbers.map((pageNum) => (
+              <ReaderPageShell
+                key={pageNum}
+                pdfDoc={pdfDoc}
+                pageNumber={pageNum}
+                scale={zoom}
+                baseSize={basePageSize}
+                activeTool={activeTool}
+                effectivePdfTheme={effectivePdfTheme}
+                highlightColor={highlightColor}
+                penColor={penColor}
+                penWidth={penWidth}
+                highlights={highlightsByPage.get(pageNum) ?? []}
+                strokes={strokesByPage.get(pageNum) ?? []}
+                textAnnotations={textsByPage.get(pageNum) ?? []}
+                selectedStrokeId={selectedStrokeId}
+                isVisible={visiblePages.has(pageNum)}
+                onSelectStroke={setSelectedStrokeId}
+                onBecomeCurrent={setCurrentPage}
+                onVisibilityChange={handleVisibilityChange}
+                onCreateHighlight={handleCreateHighlight}
+                onDeleteHighlight={handleDeleteHighlight}
+                onCreateStroke={handleCreateStroke}
+                onUpdateStroke={handleUpdateStroke}
+                onDeleteStroke={handleDeleteStroke}
+                onCreateTextAnnotation={handleCreateTextAnnotation}
+                onUpdateTextAnnotation={handleUpdateTextAnnotation}
+                onDeleteTextAnnotation={handleDeleteTextAnnotation}
+                registerElement={registerElement}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

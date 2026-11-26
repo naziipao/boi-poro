@@ -1,0 +1,79 @@
+import { createClient } from "@supabase/supabase-js";
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
+});
+
+export interface Folder {
+  id: string;
+  user_id: string;
+  name: string;
+  parent_id: string | null;
+  color: string;
+  created_at: string;
+}
+
+export interface Book {
+  id: string;
+  user_id: string;
+  folder_id: string | null;
+  title: string;
+  drive_file_id: string;
+  file_size: number;
+  total_pages: number;
+  last_page: number;
+  cover_data_url: string | null;
+  created_at: string;
+  last_opened_at: string;
+}
+
+export interface Bookmark {
+  id: string;
+  user_id: string;
+  book_id: string;
+  page_number: number;
+  label: string;
+  created_at: string;
+}
+
+export interface HighlightRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Highlight {
+  id: string;
+  user_id: string;
+  book_id: string;
+  page_number: number;
+  text_content: string;
+  color: string;
+  rects: HighlightRect[];
+  note: string | null;
+  created_at: string;
+}
+
+export interface StrokePoint {
+  x: number;
+  y: number;
+}
+
+export interface DrawingStroke {
+  id: string;
+  user_id: string;
+  book_id: string;
+  page_number: number;
+  color: string;
+  stroke_width: number;
+  points: StrokePoint[];
+  created_at: string;
+}
