@@ -36,10 +36,11 @@ export interface Book {
 
 export interface Bookmark {
   id: string;
-  user_id: string;
   book_id: string;
+  user_id: string;
   page_number: number;
-  label: string;
+  title: string;
+  color: string;
   created_at: string;
 }
 

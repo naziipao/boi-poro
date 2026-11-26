@@ -6,12 +6,14 @@ import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   ArrowLeft,
+  Bookmark as BookmarkIcon,
   BoxSelect,
   ChevronDown,
   ClipboardPaste,
   Eraser,
   Hand,
   Highlighter,
+  ListTree,
   Loader2,
   Maximize2,
   MousePointer2,
@@ -28,6 +30,7 @@ import {
 import {
   supabase,
   type Book,
+  type Bookmark,
   type DrawingStroke,
   type Highlight,
   type HighlightRect,
@@ -45,6 +48,7 @@ import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { PdfCanvas } from "@/components/reader/PdfCanvas";
 import { TextLayer } from "@/components/reader/TextLayer";
 import { DrawLayer } from "@/components/reader/DrawLayer";
+import { Sidebar } from "@/components/reader/Sidebar";
 
 const HIGHLIGHT_COLORS = [
   { label: "Yellow", value: "rgba(250, 204, 21, 0.45)", swatch: "#facc15" },
@@ -175,6 +179,15 @@ function isMatchingTempText(
   );
 }
 
+function isMatchingTempBookmark(local: Bookmark, incoming: Bookmark): boolean {
+  return (
+    local.id.startsWith("temp-") &&
+    local.page_number === incoming.page_number &&
+    local.title === incoming.title &&
+    local.color === incoming.color
+  );
+}
+
 function mergeSyncedItems<T extends { id: string }>(
   remoteItems: T[],
   currentItems: T[],
@@ -188,6 +201,10 @@ function mergeSyncedItems<T extends { id: string }>(
       !remoteItems.some((remote) => matchesTemp(item, remote))
   );
   return [...remoteItems, ...unsavedLocal];
+}
+
+function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
+  return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 }
 
 interface PageShellProps {
@@ -205,6 +222,7 @@ interface PageShellProps {
   textAnnotations: TextAnnotation[];
   selectedStrokeId: string | null;
   isVisible: boolean;
+  touchGestureLocked: boolean;
   onSelectStroke: (strokeId: string | null) => void;
   onBecomeCurrent: (page: number) => void;
   onVisibilityChange: (page: number, visible: boolean) => void;
@@ -263,6 +281,7 @@ function ReaderPageShell({
   textAnnotations,
   selectedStrokeId,
   isVisible,
+  touchGestureLocked,
   onSelectStroke,
   onBecomeCurrent,
   onVisibilityChange,
@@ -326,39 +345,45 @@ function ReaderPageShell({
             scale={scale}
             effectivePdfTheme={effectivePdfTheme}
           />
-          <TextLayer
-            pdfDoc={pdfDoc}
-            pageNumber={pageNumber}
-            scale={scale}
-            width={width}
-            height={height}
-            activeTool={activeTool}
-            effectivePdfTheme={effectivePdfTheme}
-            highlightColor={highlightColor}
-            highlights={highlights}
-            onCreateHighlight={onCreateHighlight}
-            onDeleteHighlight={onDeleteHighlight}
-          />
-          <DrawLayer
-            pageNumber={pageNumber}
-            width={width}
-            height={height}
-            activeTool={activeTool}
-            penColor={penColor}
-            penWidth={penWidth}
-            strokes={strokes}
-            highlights={highlights}
-            textAnnotations={textAnnotations}
-            selectedStrokeId={selectedStrokeId}
-            onSelectStroke={onSelectStroke}
-            onCreateStroke={onCreateStroke}
-            onUpdateStroke={onUpdateStroke}
-            onDeleteStroke={onDeleteStroke}
-            onDeleteHighlight={onDeleteHighlight}
-            onCreateTextAnnotation={onCreateTextAnnotation}
-            onUpdateTextAnnotation={onUpdateTextAnnotation}
-            onDeleteTextAnnotation={onDeleteTextAnnotation}
-          />
+          <div
+            className={
+              touchGestureLocked ? "pointer-events-none select-none" : ""
+            }
+          >
+            <TextLayer
+              pdfDoc={pdfDoc}
+              pageNumber={pageNumber}
+              scale={scale}
+              width={width}
+              height={height}
+              activeTool={activeTool}
+              effectivePdfTheme={effectivePdfTheme}
+              highlightColor={highlightColor}
+              highlights={highlights}
+              onCreateHighlight={onCreateHighlight}
+              onDeleteHighlight={onDeleteHighlight}
+            />
+            <DrawLayer
+              pageNumber={pageNumber}
+              width={width}
+              height={height}
+              activeTool={activeTool}
+              penColor={penColor}
+              penWidth={penWidth}
+              strokes={strokes}
+              highlights={highlights}
+              textAnnotations={textAnnotations}
+              selectedStrokeId={selectedStrokeId}
+              onSelectStroke={onSelectStroke}
+              onCreateStroke={onCreateStroke}
+              onUpdateStroke={onUpdateStroke}
+              onDeleteStroke={onDeleteStroke}
+              onDeleteHighlight={onDeleteHighlight}
+              onCreateTextAnnotation={onCreateTextAnnotation}
+              onUpdateTextAnnotation={onUpdateTextAnnotation}
+              onDeleteTextAnnotation={onDeleteTextAnnotation}
+            />
+          </div>
         </>
       ) : (
         <div
@@ -421,9 +446,11 @@ export default function ReaderPage() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageInput, setPageInput] = useState<string>("1");
   const [eraserMenuOpen, setEraserMenuOpen] = useState<boolean>(false);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] =
     useState<RealtimeSyncStatus>("connecting");
 
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [strokes, setStrokes] = useState<DrawingStroke[]>([]);
   const [textAnnotations, setTextAnnotations] = useState<TextAnnotation[]>([]);
@@ -431,6 +458,11 @@ export default function ReaderPage() {
   const [visiblePages, setVisiblePages] = useState<Set<number>>(
     () => new Set([1, 2, 3])
   );
+
+  // Mobile pinch-to-zoom preview state
+  const [pinchScalePreview, setPinchScalePreview] = useState<number>(1);
+  const [pinchOrigin, setPinchOrigin] = useState<string>("50% 50%");
+  const [isPinching, setIsPinching] = useState<boolean>(false);
 
   // Undo / Redo History Stacks
   const [undoStack, setUndoStack] = useState<HistoryAction[]>([]);
@@ -483,7 +515,6 @@ export default function ReaderPage() {
     selectedStrokeIdRef.current = selectedStrokeId;
   }, [selectedStrokeId]);
 
-  // Keep Zustand store page numbers synced for cross-page paste
   useEffect(() => {
     setStoreTotalPages(totalPages);
   }, [totalPages, setStoreTotalPages]);
@@ -492,7 +523,6 @@ export default function ReaderPage() {
     setStoreCurrentPage(currentPage);
   }, [currentPage, setStoreCurrentPage]);
 
-  // Clear selection when switching to Hand or Eraser
   useEffect(() => {
     if (activeTool === "hand" || activeTool === "eraser") {
       setSelectedStrokeId(null);
@@ -503,7 +533,6 @@ export default function ReaderPage() {
     }
   }, [activeTool, clearAllSelections]);
 
-  // Close eraser options popover when pressing anywhere outside (capture phase so canvas stopPropagation cannot block it)
   useEffect(() => {
     if (!eraserMenuOpen) return;
     const handleOutside = (e: Event) => {
@@ -531,6 +560,21 @@ export default function ReaderPage() {
   const initialJumpDoneRef = useRef(false);
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 });
+  const pinchStateRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    currentRatio: number;
+    midX: number;
+    midY: number;
+  }>({
+    active: false,
+    startDist: 0,
+    startZoom: 1,
+    currentRatio: 1,
+    midX: 0,
+    midY: 0,
+  });
 
   // Ctrl/Cmd + Mouse Scroll (and trackpad pinch) to zoom in/out anchored at cursor
   useEffect(() => {
@@ -587,7 +631,12 @@ export default function ReaderPage() {
   // Catch-up fetch for tab resume / reconnect
   const refreshAnnotationsFromServer = useCallback(async () => {
     if (!bookId) return;
-    const [hlRes, drawRes, textRes] = await Promise.all([
+    const [bmRes, hlRes, drawRes, textRes] = await Promise.all([
+      supabase
+        .from("bookmarks")
+        .select("*")
+        .eq("book_id", bookId)
+        .order("page_number", { ascending: true }),
       supabase
         .from("highlights")
         .select("*")
@@ -604,6 +653,18 @@ export default function ReaderPage() {
         .eq("book_id", bookId)
         .order("created_at", { ascending: true }),
     ]);
+
+    if (!bmRes.error && bmRes.data) {
+      const remoteBookmarks = bmRes.data as Bookmark[];
+      setBookmarks((prev) =>
+        mergeSyncedItems(
+          remoteBookmarks,
+          prev,
+          deletedTempIdsRef.current,
+          isMatchingTempBookmark
+        )
+      );
+    }
 
     if (!hlRes.error && hlRes.data) {
       const remoteHighlights = hlRes.data as Highlight[];
@@ -660,8 +721,13 @@ export default function ReaderPage() {
 
       try {
         setStatusText("Fetching book details...");
-        const [bookRes, hlRes, drawRes, textRes] = await Promise.all([
+        const [bookRes, bmRes, hlRes, drawRes, textRes] = await Promise.all([
           supabase.from("books").select("*").eq("id", bookId).single(),
+          supabase
+            .from("bookmarks")
+            .select("*")
+            .eq("book_id", bookId)
+            .order("page_number", { ascending: true }),
           supabase
             .from("highlights")
             .select("*")
@@ -687,10 +753,10 @@ export default function ReaderPage() {
         if (cancelled) return;
 
         setBook(loadedBook);
+        setBookmarks((bmRes.data ?? []) as Bookmark[]);
         setHighlights((hlRes.data ?? []) as Highlight[]);
         setStrokes((drawRes.data ?? []) as DrawingStroke[]);
 
-        // Load typed text annotations from Supabase, falling back to localStorage if table isn't created yet
         if (!textRes.error && textRes.data) {
           setTextAnnotations(textRes.data as TextAnnotation[]);
         } else if (typeof window !== "undefined") {
@@ -781,7 +847,7 @@ export default function ReaderPage() {
     };
   }, [bookId, router, setZoom]);
 
-  // --- Supabase Realtime Subscription (Highlights, Drawings, Text Annotations) ---
+  // --- Supabase Realtime Subscription (Bookmarks, Highlights, Drawings, Text Annotations) ---
   useEffect(() => {
     if (!userId || !book?.id) return;
 
@@ -791,6 +857,61 @@ export default function ReaderPage() {
 
     const channel = supabase
       .channel(`reader-sync-${activeBookId}`)
+      // Bookmarks
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "bookmarks",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as Bookmark;
+          setBookmarks((prev) => {
+            if (prev.some((b) => b.id === incoming.id)) return prev;
+            const matchIdx = prev.findIndex((b) =>
+              isMatchingTempBookmark(b, incoming)
+            );
+            if (matchIdx !== -1) {
+              return prev.map((b, idx) => (idx === matchIdx ? incoming : b));
+            }
+            return [...prev, incoming].sort(
+              (a, b) => a.page_number - b.page_number
+            );
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "bookmarks",
+          filter: `book_id=eq.${activeBookId}`,
+        },
+        (payload) => {
+          const incoming = payload.new as Bookmark;
+          setBookmarks((prev) =>
+            prev
+              .map((b) => (b.id === incoming.id ? incoming : b))
+              .sort((a, b) => a.page_number - b.page_number)
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "bookmarks",
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string } | null)?.id;
+          if (!deletedId) return;
+          setBookmarks((prev) => prev.filter((b) => b.id !== deletedId));
+        }
+      )
       // Highlights
       .on(
         "postgres_changes",
@@ -1080,8 +1201,100 @@ export default function ReaderPage() {
 
   const handleFitWidth = () => {
     const containerWidth = scrollContainerRef.current?.clientWidth ?? 800;
-    const fit = (containerWidth - 32) / basePageSize.width;
+    const fit = (containerWidth - 24) / basePageSize.width;
     setZoom(fit);
+  };
+
+  // --- Bookmark CRUD Handlers ---
+
+  const handleCreateBookmark = useCallback(
+    async (payload: { pageNumber: number; title: string; color: string }) => {
+      if (!userId || !book) return;
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const optimistic: Bookmark = {
+        id: tempId,
+        book_id: book.id,
+        user_id: userId,
+        page_number: payload.pageNumber,
+        title: payload.title,
+        color: payload.color,
+        created_at: new Date().toISOString(),
+      };
+
+      setBookmarks((prev) =>
+        [...prev, optimistic].sort((a, b) => a.page_number - b.page_number)
+      );
+
+      const { data, error: insertErr } = await supabase
+        .from("bookmarks")
+        .insert({
+          user_id: userId,
+          book_id: book.id,
+          page_number: payload.pageNumber,
+          title: payload.title,
+          color: payload.color,
+        })
+        .select("*")
+        .single();
+
+      if (!insertErr && data) {
+        const saved = data as Bookmark;
+        if (deletedTempIdsRef.current.has(tempId)) {
+          deletedTempIdsRef.current.delete(tempId);
+          setBookmarks((prev) =>
+            prev.filter((b) => b.id !== tempId && b.id !== saved.id)
+          );
+          await supabase.from("bookmarks").delete().eq("id", saved.id);
+          return;
+        }
+        setBookmarks((prev) =>
+          reconcileSavedItem(prev, tempId, saved).sort(
+            (a, b) => a.page_number - b.page_number
+          )
+        );
+      } else {
+        setBookmarks((prev) => prev.filter((b) => b.id !== tempId));
+      }
+    },
+    [userId, book]
+  );
+
+  const handleUpdateBookmark = useCallback(
+    async (id: string, updates: { title?: string; color?: string }) => {
+      setBookmarks((prev) =>
+        prev.map((b) => (b.id === id ? { ...b, ...updates } : b))
+      );
+      if (!id.startsWith("temp-")) {
+        await supabase.from("bookmarks").update(updates).eq("id", id);
+      }
+    },
+    []
+  );
+
+  const handleDeleteBookmark = useCallback(async (id: string) => {
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
+    if (id.startsWith("temp-")) {
+      deletedTempIdsRef.current.add(id);
+    } else {
+      await supabase.from("bookmarks").delete().eq("id", id);
+    }
+  }, []);
+
+  const currentPageBookmark = useMemo(
+    () => bookmarks.find((b) => b.page_number === currentPage) ?? null,
+    [bookmarks, currentPage]
+  );
+
+  const handleToggleCurrentBookmark = async () => {
+    if (currentPageBookmark) {
+      await handleDeleteBookmark(currentPageBookmark.id);
+    } else {
+      await handleCreateBookmark({
+        pageNumber: currentPage,
+        title: `Page ${currentPage}`,
+        color: "#6366f1",
+      });
+    }
   };
 
   // --- Persistence Helpers ---
@@ -1253,7 +1466,6 @@ export default function ReaderPage() {
         .select("*")
         .single();
 
-      // If table does not exist yet in Supabase, keep optimistic item (already saved in localStorage)
       if (insertError || !data) {
         return item;
       }
@@ -1613,7 +1825,7 @@ export default function ReaderPage() {
     [removeTextRecord]
   );
 
-  // --- Undo Handler ---
+  // --- Undo / Redo ---
   const handleUndo = useCallback(async () => {
     const stack = undoStackRef.current;
     if (stack.length === 0) return;
@@ -1642,9 +1854,9 @@ export default function ReaderPage() {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       setHighlights((prev) => [...prev, restored]);
-      const updateActionItem = (list: HistoryAction[]) =>
-        list.map((a) => (a === action ? { ...a, item: restored } : a));
-      setRedoStack(updateActionItem);
+      setRedoStack((list) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a))
+      );
       await persistHighlight(restored);
     } else if (action.kind === "add-stroke") {
       if (selectedStrokeIdRef.current === action.item.id) {
@@ -1658,9 +1870,9 @@ export default function ReaderPage() {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       setStrokes((prev) => [...prev, restored]);
-      const updateActionItem = (list: HistoryAction[]) =>
-        list.map((a) => (a === action ? { ...a, item: restored } : a));
-      setRedoStack(updateActionItem);
+      setRedoStack((list) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a))
+      );
       await persistStroke(restored);
     } else if (action.kind === "update-stroke") {
       setStrokes((prev) =>
@@ -1684,9 +1896,9 @@ export default function ReaderPage() {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       setTextAnnotations((prev) => [...prev, restored]);
-      const updateActionItem = (list: HistoryAction[]) =>
-        list.map((a) => (a === action ? { ...a, item: restored } : a));
-      setRedoStack(updateActionItem);
+      setRedoStack((list) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a))
+      );
       await persistTextAnnotation(restored);
     } else if (action.kind === "update-text") {
       setTextAnnotations((prev) =>
@@ -1716,7 +1928,6 @@ export default function ReaderPage() {
     removeTextRecord,
   ]);
 
-  // --- Redo Handler ---
   const handleRedo = useCallback(async () => {
     const stack = redoStackRef.current;
     if (stack.length === 0) return;
@@ -1742,9 +1953,9 @@ export default function ReaderPage() {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       setHighlights((prev) => [...prev, restored]);
-      const updateActionItem = (list: HistoryAction[]) =>
-        list.map((a) => (a === action ? { ...a, item: restored } : a));
-      setUndoStack(updateActionItem);
+      setUndoStack((list) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a))
+      );
       await persistHighlight(restored);
     } else if (action.kind === "remove-highlight") {
       setHighlights((prev) => prev.filter((h) => h.id !== action.item.id));
@@ -1755,9 +1966,9 @@ export default function ReaderPage() {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       setStrokes((prev) => [...prev, restored]);
-      const updateActionItem = (list: HistoryAction[]) =>
-        list.map((a) => (a === action ? { ...a, item: restored } : a));
-      setUndoStack(updateActionItem);
+      setUndoStack((list) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a))
+      );
       await persistStroke(restored);
     } else if (action.kind === "remove-stroke") {
       if (selectedStrokeIdRef.current === action.item.id) {
@@ -1784,9 +1995,9 @@ export default function ReaderPage() {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       };
       setTextAnnotations((prev) => [...prev, restored]);
-      const updateActionItem = (list: HistoryAction[]) =>
-        list.map((a) => (a === action ? { ...a, item: restored } : a));
-      setUndoStack(updateActionItem);
+      setUndoStack((list) =>
+        list.map((a) => (a === action ? { ...a, item: restored } : a))
+      );
       await persistTextAnnotation(restored);
     } else if (action.kind === "remove-text") {
       setTextAnnotations((prev) => prev.filter((t) => t.id !== action.item.id));
@@ -1819,7 +2030,6 @@ export default function ReaderPage() {
     removeTextRecord,
   ]);
 
-  // Keyboard shortcuts: Ctrl/Cmd+Z for Undo, Ctrl/Cmd+Y or Cmd+Shift+Z for Redo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1903,6 +2113,8 @@ export default function ReaderPage() {
     []
   );
 
+  // --- Mouse & Touch Pan + 2-Finger Pinch-to-Zoom Handlers ---
+
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (
@@ -1937,6 +2149,100 @@ export default function ReaderPage() {
 
   const handleStageMouseUp = () => {
     isPanningRef.current = false;
+  };
+
+  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    // 2-finger pinch start
+    if (e.touches.length === 2) {
+      isPanningRef.current = false;
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const rect = container.getBoundingClientRect();
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+
+      pinchStateRef.current = {
+        active: true,
+        startDist: Math.max(10, dist),
+        startZoom: zoomRef.current,
+        currentRatio: 1,
+        midX,
+        midY,
+      };
+      setPinchOrigin(`${container.scrollLeft + midX}px ${container.scrollTop + midY}px`);
+      setPinchScalePreview(1);
+      setIsPinching(true);
+      return;
+    }
+
+    // 1-finger touch pan in Hand mode
+    if (e.touches.length === 1 && activeTool === "hand") {
+      isPanningRef.current = true;
+      panStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+        scrollLeft: container.scrollLeft,
+        scrollTop: container.scrollTop,
+      };
+    }
+  };
+
+  const handleStageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    if (pinchStateRef.current.active && e.touches.length === 2) {
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const rawRatio = dist / pinchStateRef.current.startDist;
+      const clampedZoom = Math.min(
+        3,
+        Math.max(0.4, pinchStateRef.current.startZoom * rawRatio)
+      );
+      const effectiveRatio = clampedZoom / pinchStateRef.current.startZoom;
+
+      pinchStateRef.current.currentRatio = effectiveRatio;
+      setPinchScalePreview(effectiveRatio);
+      return;
+    }
+
+    if (isPanningRef.current && e.touches.length === 1 && activeTool === "hand") {
+      const dx = e.touches[0].clientX - panStartRef.current.x;
+      const dy = e.touches[0].clientY - panStartRef.current.y;
+      container.scrollLeft = panStartRef.current.scrollLeft - dx;
+      container.scrollTop = panStartRef.current.scrollTop - dy;
+    }
+  };
+
+  const handleStageTouchEnd = () => {
+    isPanningRef.current = false;
+
+    if (pinchStateRef.current.active) {
+      const { startZoom, currentRatio, midX, midY } = pinchStateRef.current;
+      const nextZoom = Math.min(
+        3,
+        Math.max(0.4, Number((startZoom * currentRatio).toFixed(3)))
+      );
+
+      pinchStateRef.current.active = false;
+      setIsPinching(false);
+      setPinchScalePreview(1);
+
+      const container = scrollContainerRef.current;
+      if (container && Math.abs(nextZoom - startZoom) > 0.005) {
+        const contentX = container.scrollLeft + midX;
+        const contentY = container.scrollTop + midY;
+        const ratio = nextZoom / startZoom;
+
+        setZoom(nextZoom);
+
+        requestAnimationFrame(() => {
+          container.scrollLeft = contentX * ratio - midX;
+          container.scrollTop = contentY * ratio - midY;
+        });
+      }
+    }
   };
 
   const handleReconnectDrive = async () => {
@@ -1979,7 +2285,7 @@ export default function ReaderPage() {
 
   return (
     <div
-      className="flex h-dvh flex-col overflow-hidden"
+      className="flex h-dvh flex-col overflow-hidden overscroll-none"
       style={{
         backgroundColor: "var(--reader-stage)",
         color: "var(--text-primary)",
@@ -1987,17 +2293,17 @@ export default function ReaderPage() {
     >
       {/* Reader Top Bar */}
       <header
-        className="z-30 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4"
+        className="z-30 flex flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-4"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
-        {/* Left: Back + Title + Page Jump */}
-        <div className="flex min-w-0 items-center gap-2">
+        {/* Left: Back + Sidebar Toggle + Quick Bookmark + Title */}
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <Link
             href="/"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-opacity hover:opacity-80"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-opacity hover:opacity-80 touch-manipulation"
             style={{
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-subtle)",
@@ -2008,8 +2314,58 @@ export default function ReaderPage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
 
-          <div className="min-w-0 max-w-[140px] sm:max-w-[220px]">
-            <h1 className="truncate text-sm font-semibold leading-tight">
+          {/* Chapters & Bookmarks Sidebar Toggle */}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors touch-manipulation"
+            style={{
+              backgroundColor: sidebarOpen
+                ? "var(--accent-soft)"
+                : "var(--bg-elevated)",
+              borderColor: sidebarOpen
+                ? "var(--accent)"
+                : "var(--border-subtle)",
+              color: sidebarOpen ? "var(--accent)" : "var(--text-primary)",
+            }}
+            title="Chapters, Bookmarks & Notes"
+          >
+            <ListTree className="h-4 w-4 shrink-0" />
+            <span className="hidden md:inline">Contents</span>
+          </button>
+
+          {/* 1-Tap Quick Bookmark Toggle for Current Page */}
+          {pdfDoc && (
+            <button
+              type="button"
+              onClick={() => void handleToggleCurrentBookmark()}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors touch-manipulation"
+              style={{
+                backgroundColor: currentPageBookmark
+                  ? "var(--accent-soft)"
+                  : "var(--bg-elevated)",
+                borderColor: currentPageBookmark
+                  ? "var(--accent)"
+                  : "var(--border-subtle)",
+                color: currentPageBookmark
+                  ? "var(--accent)"
+                  : "var(--text-secondary)",
+              }}
+              title={
+                currentPageBookmark
+                  ? `Remove bookmark on Page ${currentPage}`
+                  : `Bookmark Page ${currentPage}`
+              }
+              aria-label="Toggle bookmark on current page"
+            >
+              <BookmarkIcon
+                className={`h-4 w-4 ${currentPageBookmark ? "fill-current" : ""}`}
+              />
+            </button>
+          )}
+
+          <div className="min-w-0 max-w-[115px] sm:max-w-[200px]">
+            <h1 className="truncate text-xs font-semibold leading-tight sm:text-sm">
               {book?.title ?? "Loading..."}
             </h1>
             {pdfDoc && (
@@ -2022,30 +2378,30 @@ export default function ReaderPage() {
                 className="mt-0.5 flex items-center gap-1 text-[11px]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                <span>Page</span>
+                <span className="hidden sm:inline">Page</span>
                 <input
                   type="number"
                   min={1}
                   max={totalPages}
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-11 rounded border px-1 py-0.5 text-center text-[11px] font-medium outline-none"
+                  className="w-10 rounded border px-1 py-0.5 text-center text-[11px] font-medium outline-none sm:w-11"
                   style={{
                     backgroundColor: "var(--bg-elevated)",
                     borderColor: "var(--border-subtle)",
                     color: "var(--text-primary)",
                   }}
                 />
-                <span>of {totalPages}</span>
+                <span>/ {totalPages}</span>
               </form>
             )}
           </div>
         </div>
 
         {/* Center: Annotation Tools + 3-Mode Eraser + Paste + Undo/Redo */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           <div
-            className="inline-flex items-center gap-1 rounded-xl border p-1"
+            className="inline-flex items-center gap-0.5 rounded-xl border p-1 sm:gap-1"
             style={{
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-subtle)",
@@ -2059,7 +2415,7 @@ export default function ReaderPage() {
                   type="button"
                   title={label}
                   onClick={() => setActiveTool(id)}
-                  className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all"
+                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-all touch-manipulation sm:px-2.5"
                   style={{
                     backgroundColor: active ? "var(--bg-surface)" : "transparent",
                     color: active ? "var(--accent)" : "var(--text-secondary)",
@@ -2085,7 +2441,7 @@ export default function ReaderPage() {
                     setEraserMenuOpen(true);
                   }
                 }}
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all"
+                className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-all touch-manipulation sm:px-2.5"
                 style={{
                   backgroundColor:
                     activeTool === "eraser"
@@ -2128,7 +2484,7 @@ export default function ReaderPage() {
                             setEraserMode(opt.mode);
                             if (opt.mode !== "pixel") setEraserMenuOpen(false);
                           }}
-                          className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors"
+                          className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors touch-manipulation"
                           style={{
                             backgroundColor: isSelected
                               ? "var(--bg-elevated)"
@@ -2194,7 +2550,7 @@ export default function ReaderPage() {
               type="button"
               onClick={triggerPasteOnCurrentPage}
               title="Paste copied annotations onto current page (Ctrl+V)"
-              className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-85"
+              className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-85 touch-manipulation"
               style={{
                 backgroundColor: "var(--bg-elevated)",
                 borderColor: "var(--accent)",
@@ -2220,7 +2576,7 @@ export default function ReaderPage() {
               disabled={undoStack.length === 0}
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
-              className="flex items-center justify-center rounded-lg p-1.5 transition-opacity hover:opacity-80 disabled:opacity-35"
+              className="flex items-center justify-center rounded-lg p-1.5 transition-opacity hover:opacity-80 disabled:opacity-35 touch-manipulation"
               style={{ color: "var(--text-primary)" }}
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -2231,7 +2587,7 @@ export default function ReaderPage() {
               disabled={redoStack.length === 0}
               title="Redo (Ctrl+Y)"
               aria-label="Redo"
-              className="flex items-center justify-center rounded-lg p-1.5 transition-opacity hover:opacity-80 disabled:opacity-35"
+              className="flex items-center justify-center rounded-lg p-1.5 transition-opacity hover:opacity-80 disabled:opacity-35 touch-manipulation"
               style={{ color: "var(--text-primary)" }}
             >
               <Redo2 className="h-3.5 w-3.5" />
@@ -2253,7 +2609,7 @@ export default function ReaderPage() {
                   type="button"
                   title={c.label}
                   onClick={() => setHighlightColor(c.value)}
-                  className="h-4 w-4 rounded-full transition-transform hover:scale-110"
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-110 touch-manipulation"
                   style={{
                     backgroundColor: c.swatch,
                     outline:
@@ -2281,7 +2637,7 @@ export default function ReaderPage() {
                   key={hex}
                   type="button"
                   onClick={() => setPenColor(hex)}
-                  className="h-4 w-4 rounded-full transition-transform hover:scale-110"
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-110 touch-manipulation"
                   style={{
                     backgroundColor: hex,
                     outline:
@@ -2310,7 +2666,7 @@ export default function ReaderPage() {
                   type="button"
                   title={`Text color: ${hex}`}
                   onClick={() => setTextColor(hex)}
-                  className="h-4 w-4 rounded-full transition-transform hover:scale-110"
+                  className="h-4 w-4 rounded-full transition-transform hover:scale-110 touch-manipulation"
                   style={{
                     backgroundColor: hex,
                     outline:
@@ -2331,7 +2687,7 @@ export default function ReaderPage() {
                 type="button"
                 onClick={() => setTextFontSize(textFontSize - 2)}
                 title="Smaller text"
-                className="rounded px-1 text-[11px] font-semibold hover:opacity-80"
+                className="rounded px-1 text-[11px] font-semibold hover:opacity-80 touch-manipulation"
               >
                 A-
               </button>
@@ -2342,7 +2698,7 @@ export default function ReaderPage() {
                 type="button"
                 onClick={() => setTextFontSize(textFontSize + 2)}
                 title="Larger text"
-                className="rounded px-1 text-[11px] font-semibold hover:opacity-80"
+                className="rounded px-1 text-[11px] font-semibold hover:opacity-80 touch-manipulation"
               >
                 A+
               </button>
@@ -2350,7 +2706,7 @@ export default function ReaderPage() {
           )}
         </div>
 
-        {/* Right: Realtime Status + Zoom + Theme Switcher */}
+        {/* Right: Realtime Status + Desktop Zoom + Theme Switcher */}
         <div className="flex items-center gap-1.5">
           {book && (
             <div
@@ -2427,98 +2783,202 @@ export default function ReaderPage() {
         </div>
       </header>
 
-      {/* Main Reader Viewport */}
-      <div
-        ref={scrollContainerRef}
-        onPointerDown={handleStagePointerDown}
-        onMouseDown={handleStageMouseDown}
-        onMouseMove={handleStageMouseMove}
-        onMouseUp={handleStageMouseUp}
-        onMouseLeave={handleStageMouseUp}
-        className="flex-1 overflow-auto px-3 py-6 sm:px-6"
-        style={{
-          cursor: activeTool === "hand" ? "grab" : "default",
-        }}
-      >
-        {statusText && !error && (
-          <div className="flex h-full flex-col items-center justify-center gap-3">
-            <Loader2
-              className="h-7 w-7 animate-spin"
-              style={{ color: "var(--accent)" }}
-            />
-            <p
-              className="text-sm font-medium"
+      {/* Main Content Area: Sidebar + PDF Viewport */}
+      <div className="relative flex flex-1 overflow-hidden">
+        <Sidebar
+          pdfDoc={pdfDoc}
+          currentPage={currentPage}
+          isOpen={sidebarOpen}
+          bookmarks={bookmarks}
+          highlights={highlights}
+          textAnnotations={textAnnotations}
+          onClose={() => setSidebarOpen(false)}
+          onJumpToPage={jumpToPage}
+          onCreateBookmark={handleCreateBookmark}
+          onUpdateBookmark={handleUpdateBookmark}
+          onDeleteBookmark={handleDeleteBookmark}
+        />
+
+        <div
+          ref={scrollContainerRef}
+          onPointerDown={handleStagePointerDown}
+          onMouseDown={handleStageMouseDown}
+          onMouseMove={handleStageMouseMove}
+          onMouseUp={handleStageMouseUp}
+          onMouseLeave={handleStageMouseUp}
+          onTouchStart={handleStageTouchStart}
+          onTouchMove={handleStageTouchMove}
+          onTouchEnd={handleStageTouchEnd}
+          onTouchCancel={handleStageTouchEnd}
+          className="flex-1 overflow-auto overscroll-contain px-3 py-5 sm:px-6 sm:py-6"
+          style={{
+            cursor: activeTool === "hand" ? "grab" : "default",
+            touchAction:
+              activeTool === "pen" ||
+              activeTool === "eraser" ||
+              activeTool === "lasso"
+                ? "none"
+                : "pan-x pan-y",
+            WebkitOverflowScrolling: "touch",
+            WebkitTouchCallout:
+              activeTool === "hand" || isPinching ? "none" : "default",
+          }}
+        >
+          {statusText && !error && (
+            <div className="flex h-full flex-col items-center justify-center gap-3">
+              <Loader2
+                className="h-7 w-7 animate-spin"
+                style={{ color: "var(--accent)" }}
+              />
+              <p
+                className="text-sm font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {statusText}
+              </p>
+            </div>
+          )}
+
+          {error && (
+            <div className="mx-auto mt-16 max-w-md rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-center text-sm text-red-500">
+              <p className="mb-2 font-semibold">Could not open book</p>
+              <p className="mb-4 text-xs opacity-90">{error}</p>
+              <div className="flex justify-center gap-2">
+                {needsReconnect && (
+                  <button
+                    type="button"
+                    onClick={handleReconnectDrive}
+                    className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Reconnect Google Drive
+                  </button>
+                )}
+                <Link
+                  href="/"
+                  className="rounded-xl border px-4 py-2 text-xs font-medium"
+                  style={{
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  Back to Library
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {pdfDoc && !error && (
+            <div
+              className="flex flex-col items-center gap-5 pb-20 sm:pb-16"
+              style={{
+                transform: isPinching
+                  ? `scale(${pinchScalePreview})`
+                  : undefined,
+                transformOrigin: isPinching ? pinchOrigin : undefined,
+                willChange: isPinching ? "transform" : undefined,
+              }}
+            >
+              {pageNumbers.map((pageNum) => (
+                <ReaderPageShell
+                  key={pageNum}
+                  pdfDoc={pdfDoc}
+                  pageNumber={pageNum}
+                  scale={zoom}
+                  baseSize={basePageSize}
+                  activeTool={activeTool}
+                  effectivePdfTheme={effectivePdfTheme}
+                  highlightColor={highlightColor}
+                  penColor={penColor}
+                  penWidth={penWidth}
+                  highlights={highlightsByPage.get(pageNum) ?? []}
+                  strokes={strokesByPage.get(pageNum) ?? []}
+                  textAnnotations={textsByPage.get(pageNum) ?? []}
+                  selectedStrokeId={selectedStrokeId}
+                  isVisible={visiblePages.has(pageNum)}
+                  touchGestureLocked={activeTool === "hand" || isPinching}
+                  onSelectStroke={setSelectedStrokeId}
+                  onBecomeCurrent={setCurrentPage}
+                  onVisibilityChange={handleVisibilityChange}
+                  onCreateHighlight={handleCreateHighlight}
+                  onDeleteHighlight={handleDeleteHighlight}
+                  onCreateStroke={handleCreateStroke}
+                  onUpdateStroke={handleUpdateStroke}
+                  onDeleteStroke={handleDeleteStroke}
+                  onCreateTextAnnotation={handleCreateTextAnnotation}
+                  onUpdateTextAnnotation={handleUpdateTextAnnotation}
+                  onDeleteTextAnnotation={handleDeleteTextAnnotation}
+                  registerElement={registerElement}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Bottom Quick-Scrubber & Zoom Controls */}
+      {pdfDoc && !error && (
+        <div
+          className="z-30 flex items-center gap-2 border-t px-3 py-2 sm:hidden"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+            paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+          }}
+        >
+          {/* Fast Page Scrubber */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              className="shrink-0 text-[11px] font-semibold tabular-nums"
               style={{ color: "var(--text-secondary)" }}
             >
-              {statusText}
-            </p>
+              {currentPage}/{totalPages}
+            </span>
+            <input
+              type="range"
+              min={1}
+              max={totalPages}
+              value={currentPage}
+              onChange={(e) => jumpToPage(Number(e.target.value))}
+              aria-label="Jump to page"
+              className="h-6 flex-1 accent-[var(--accent)] touch-manipulation"
+            />
           </div>
-        )}
 
-        {error && (
-          <div className="mx-auto mt-16 max-w-md rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-center text-sm text-red-500">
-            <p className="font-semibold mb-2">Could not open book</p>
-            <p className="text-xs opacity-90 mb-4">{error}</p>
-            <div className="flex justify-center gap-2">
-              {needsReconnect && (
-                <button
-                  type="button"
-                  onClick={handleReconnectDrive}
-                  className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white"
-                >
-                  Reconnect Google Drive
-                </button>
-              )}
-              <Link
-                href="/"
-                className="rounded-xl border px-4 py-2 text-xs font-medium"
-                style={{
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                Back to Library
-              </Link>
-            </div>
+          {/* Mobile Zoom Controls */}
+          <div
+            className="flex shrink-0 items-center gap-0.5 rounded-xl border px-1 py-0.5 text-xs"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={zoomOut}
+              aria-label="Zoom out"
+              className="flex h-8 w-8 items-center justify-center rounded-lg touch-manipulation"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleFitWidth}
+              title="Fit width"
+              className="px-1.5 text-[11px] font-semibold tabular-nums touch-manipulation"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={zoomIn}
+              aria-label="Zoom in"
+              className="flex h-8 w-8 items-center justify-center rounded-lg touch-manipulation"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
           </div>
-        )}
-
-        {pdfDoc && !error && (
-          <div className="flex flex-col items-center gap-5 pb-16">
-            {pageNumbers.map((pageNum) => (
-              <ReaderPageShell
-                key={pageNum}
-                pdfDoc={pdfDoc}
-                pageNumber={pageNum}
-                scale={zoom}
-                baseSize={basePageSize}
-                activeTool={activeTool}
-                effectivePdfTheme={effectivePdfTheme}
-                highlightColor={highlightColor}
-                penColor={penColor}
-                penWidth={penWidth}
-                highlights={highlightsByPage.get(pageNum) ?? []}
-                strokes={strokesByPage.get(pageNum) ?? []}
-                textAnnotations={textsByPage.get(pageNum) ?? []}
-                selectedStrokeId={selectedStrokeId}
-                isVisible={visiblePages.has(pageNum)}
-                onSelectStroke={setSelectedStrokeId}
-                onBecomeCurrent={setCurrentPage}
-                onVisibilityChange={handleVisibilityChange}
-                onCreateHighlight={handleCreateHighlight}
-                onDeleteHighlight={handleDeleteHighlight}
-                onCreateStroke={handleCreateStroke}
-                onUpdateStroke={handleUpdateStroke}
-                onDeleteStroke={handleDeleteStroke}
-                onCreateTextAnnotation={handleCreateTextAnnotation}
-                onUpdateTextAnnotation={handleUpdateTextAnnotation}
-                onDeleteTextAnnotation={handleDeleteTextAnnotation}
-                registerElement={registerElement}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

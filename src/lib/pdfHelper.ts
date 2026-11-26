@@ -1,3 +1,5 @@
+import type { PDFDocumentProxy } from "pdfjs-dist";
+
 let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
 
 export async function getPdfJs() {
@@ -75,4 +77,124 @@ export async function extractPdfMetadata(
   } finally {
     await loadingTask.destroy();
   }
+}
+
+/* =========================================
+   PREMADE PDF CHAPTERS / OUTLINE EXTRACTOR
+   ========================================= */
+
+export interface PdfOutlineNode {
+  id: string;
+  title: string;
+  pageNumber: number | null; // 1-based page number
+  children: PdfOutlineNode[];
+}
+
+interface RawOutlineItem {
+  title: string;
+  dest: string | unknown[] | null;
+  items?: RawOutlineItem[];
+}
+
+async function resolveDestToPage(
+  pdfDoc: PDFDocumentProxy,
+  dest: string | unknown[] | null
+): Promise<number | null> {
+  if (!dest) return null;
+
+  try {
+    const resolvedDest =
+      typeof dest === "string" ? await pdfDoc.getDestination(dest) : dest;
+
+    if (!Array.isArray(resolvedDest) || resolvedDest.length === 0) {
+      return null;
+    }
+
+    const pageRef = resolvedDest[0];
+
+    if (typeof pageRef === "number") {
+      return pageRef + 1;
+    }
+
+    if (pageRef && typeof pageRef === "object") {
+      const zeroBasedIndex = await pdfDoc.getPageIndex(
+        pageRef as Parameters<PDFDocumentProxy["getPageIndex"]>[0]
+      );
+      return zeroBasedIndex + 1;
+    }
+  } catch {
+    // Skip broken or external destinations safely
+  }
+
+  return null;
+}
+
+export async function extractPdfOutline(
+  pdfDoc: PDFDocumentProxy | null
+): Promise<PdfOutlineNode[]> {
+  if (!pdfDoc) return [];
+
+  try {
+    const rawOutline = (await pdfDoc.getOutline()) as RawOutlineItem[] | null;
+    if (!rawOutline || rawOutline.length === 0) return [];
+
+    const convertItems = async (
+      items: RawOutlineItem[],
+      prefix: string
+    ): Promise<PdfOutlineNode[]> => {
+      return Promise.all(
+        items.map(async (item, index) => {
+          const id = `${prefix}-${index}`;
+          const [pageNumber, children] = await Promise.all([
+            resolveDestToPage(pdfDoc, item.dest),
+            item.items?.length
+              ? convertItems(item.items, id)
+              : Promise.resolve([]),
+          ]);
+
+          return {
+            id,
+            title: item.title?.trim() || "Untitled Section",
+            pageNumber,
+            children,
+          };
+        })
+      );
+    };
+
+    return convertItems(rawOutline, "outline");
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Finds the deepest outline node whose pageNumber <= currentPage
+ * so the active chapter stays highlighted while scrolling.
+ */
+export function findActiveOutlineId(
+  nodes: PdfOutlineNode[],
+  currentPage: number
+): string | null {
+  let activeId: string | null = null;
+  let bestPage = -1;
+
+  const walk = (list: PdfOutlineNode[]) => {
+    for (const node of list) {
+      if (
+        node.pageNumber !== null &&
+        node.pageNumber <= currentPage &&
+        node.pageNumber >= bestPage
+      ) {
+        bestPage = node.pageNumber;
+        activeId = node.id;
+      }
+      if (node.children.length > 0) {
+        walk(node.children);
+      }
+    }
+  };
+
+  walk(nodes);
+  return activeId;
 }
