@@ -15,11 +15,20 @@ const literata = Literata({
   display: "swap",
 });
 
+const BOI_PORI_ICON = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#4f46e5"/><g transform="translate(14,14) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></g></svg>'
+)}`;
+
 export const metadata: Metadata = {
   title: "Boi Pori — Personal PDF Library & Reader",
   description:
     "Organize and read your PDF books across desktop and mobile with eye-friendly themes, highlights, bookmarks, and pen notes.",
   manifest: "/manifest.json",
+  icons: {
+    icon: [{ url: BOI_PORI_ICON, type: "image/svg+xml" }],
+    shortcut: [BOI_PORI_ICON],
+    apple: [{ url: BOI_PORI_ICON, type: "image/svg+xml" }],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
