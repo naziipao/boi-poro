@@ -228,3 +228,46 @@ select:disabled {
     transform: none !important;
   }
 }
+
+
+/* =========================================
+   BOI PORI — LIBRARY TICKER SLIDE-UP
+   ========================================= */
+
+@keyframes ticker-slide-in-up {
+  0% {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+}
+
+@keyframes ticker-slide-out-up {
+  0% {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+.ticker-item-enter {
+  animation: ticker-slide-in-up 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ticker-item-exit {
+  animation: ticker-slide-out-up 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-item-enter,
+  .ticker-item-exit {
+    animation: none !important;
+    transform: none !important;
+  }
+}

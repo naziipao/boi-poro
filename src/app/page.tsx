@@ -25,6 +25,7 @@ import {
 import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { FolderCard } from "@/components/library/FolderCard";
 import { BookCard } from "@/components/library/BookCard";
+import { LibraryTickerBar } from "@/components/library/LibraryTickerBar";
 import {
   UploadModal,
   type FolderOption,
@@ -169,6 +170,11 @@ export default function LibraryPage() {
     return map;
   }, [folders]);
 
+  const currentFolder = useMemo(
+    () => (currentFolderId ? folderMap.get(currentFolderId) ?? null : null),
+    [currentFolderId, folderMap]
+  );
+
   const folderOptions = useMemo(() => buildFolderOptions(folders), [folders]);
 
   const breadcrumbs = useMemo(() => {
@@ -229,6 +235,47 @@ export default function LibraryPage() {
       return bTime - aTime;
     });
   }, [books, currentFolderId, isSearching, searchQuery, sortMode]);
+
+  const tickerBooks = useMemo(() => {
+    let scopedBooks: Book[];
+
+    if (currentFolderId === null) {
+      // Main page: cycle through all books available in the library
+      scopedBooks = books;
+    } else {
+      // Folder view: include books in this folder and any nested subfolders
+      const allowedFolderIds = new Set<string>([currentFolderId]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const f of folders) {
+          if (
+            f.parent_id &&
+            allowedFolderIds.has(f.parent_id) &&
+            !allowedFolderIds.has(f.id)
+          ) {
+            allowedFolderIds.add(f.id);
+            added = true;
+          }
+        }
+      }
+      scopedBooks = books.filter((b) =>
+        Boolean(b.folder_id && allowedFolderIds.has(b.folder_id))
+      );
+    }
+
+    return [...scopedBooks].sort((a, b) => {
+      if (sortMode === "title_asc") return a.title.localeCompare(b.title);
+      if (sortMode === "recent_added") {
+        return (
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      }
+      const aTime = new Date(a.last_opened_at ?? a.created_at).getTime();
+      const bTime = new Date(b.last_opened_at ?? b.created_at).getTime();
+      return bTime - aTime;
+    });
+  }, [books, folders, currentFolderId, sortMode]);
 
   const continueReadingBooks = useMemo(() => {
     return books
@@ -535,7 +582,13 @@ export default function LibraryPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+      {/* Available Items Ticker Bar (Main page & inside folders only) */}
+      <LibraryTickerBar
+        books={tickerBooks}
+        folderName={currentFolder?.name ?? null}
+      />
+
+      <main className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
         {/* Error Banner */}
         {bannerError && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">
