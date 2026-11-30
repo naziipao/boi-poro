@@ -8,6 +8,7 @@ interface FolderCardProps {
   folder: Folder;
   subfolderCount: number;
   bookCount: number;
+  active?: boolean;
   onOpen: (folder: Folder) => void;
   onEdit: (folder: Folder) => void;
   onDelete: (folder: Folder) => void;
@@ -17,6 +18,7 @@ export function FolderCard({
   folder,
   subfolderCount,
   bookCount,
+  active = false,
   onOpen,
   onEdit,
   onDelete,
@@ -26,7 +28,7 @@ export function FolderCard({
 
   useEffect(() => {
     if (!menuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
@@ -34,21 +36,21 @@ export function FolderCard({
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
     };
-    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
     document.addEventListener("keydown", handleEsc);
     return () => {
-      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
     };
   }, [menuOpen]);
 
-  const accentColor = folder.color || "#6366f1";
+  const accentColor = folder.color || "var(--accent)";
 
   const countParts: string[] = [];
   if (subfolderCount > 0) {
-    countParts.push(`${subfolderCount} ${subfolderCount === 1 ? "folder" : "folders"}`);
+    countParts.push(`${subfolderCount} SUB`);
   }
-  countParts.push(`${bookCount} ${bookCount === 1 ? "book" : "books"}`);
+  countParts.push(`${bookCount} ${bookCount === 1 ? "VOL" : "VOLS"}`);
 
   return (
     <div
@@ -61,86 +63,103 @@ export function FolderCard({
           onOpen(folder);
         }
       }}
-      className="group relative flex items-center gap-3.5 rounded-xl border p-3.5 transition-all cursor-pointer select-none hover:shadow-md focus:outline-none focus:ring-2"
+      className="group relative flex cursor-pointer select-none items-center justify-between gap-2.5 rounded-sm border px-3 py-2.5 transition-colors focus:outline-none focus:ring-1"
       style={{
-        backgroundColor: "var(--bg-surface)",
-        borderColor: "var(--border-subtle)",
+        backgroundColor: active ? "var(--accent)" : "var(--bg-surface)",
+        borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+        color: active ? "var(--accent-contrast)" : "var(--text-primary)",
       }}
     >
-      <div
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105"
-        style={{
-          backgroundColor: `${accentColor}1f`,
-          color: accentColor,
-        }}
-      >
-        <FolderIcon className="h-5 w-5" fill="currentColor" fillOpacity={0.22} />
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <p
-          className="truncate text-sm font-semibold"
-          style={{ color: "var(--text-primary)" }}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <FolderIcon
+          className="h-4 w-4 shrink-0"
+          style={{ color: active ? "var(--accent-contrast)" : accentColor }}
+          fill="currentColor"
+          fillOpacity={0.22}
+        />
+        <span
+          className="truncate font-mono text-xs font-semibold uppercase tracking-wider"
           title={folder.name}
         >
           {folder.name}
-        </p>
-        <p className="mt-0.5 truncate text-xs" style={{ color: "var(--text-secondary)" }}>
-          {countParts.join(" · ")}
-        </p>
+        </span>
       </div>
 
-      <div
-        ref={menuRef}
-        className="relative shrink-0"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          aria-label={`Folder actions for ${folder.name}`}
-          className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:opacity-100"
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span
+          className="rounded-xs border px-1.5 py-0.5 font-mono text-[10px] tabular-nums tracking-wider"
           style={{
-            color: "var(--text-secondary)",
-            backgroundColor: menuOpen ? "var(--bg-elevated)" : "transparent",
+            borderColor: active
+              ? "rgba(0,0,0,0.22)"
+              : "var(--border-subtle)",
+            backgroundColor: active
+              ? "rgba(0,0,0,0.12)"
+              : "var(--bg-elevated)",
+            color: active ? "var(--accent-contrast)" : "var(--text-secondary)",
           }}
         >
-          <MoreVertical className="h-4 w-4" />
-        </button>
+          {countParts.join(" / ")}
+        </span>
 
-        {menuOpen && (
-          <div
-            className="absolute right-0 top-9 z-30 w-40 overflow-hidden rounded-xl border py-1 shadow-xl"
+        <div
+          ref={menuRef}
+          className="relative"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-label={`Folder actions for ${folder.name}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="flex h-6 w-6 items-center justify-center rounded-xs transition-colors"
             style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-subtle)",
+              color: active
+                ? "var(--accent-contrast)"
+                : "var(--text-secondary)",
+              backgroundColor: menuOpen ? "var(--bg-elevated)" : "transparent",
             }}
           >
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onEdit(folder);
+            <MoreVertical className="h-3.5 w-3.5" />
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-7 z-30 w-40 overflow-hidden rounded-sm border py-1 shadow-xl"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-subtle)",
               }}
-              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium transition-colors hover:opacity-80"
-              style={{ color: "var(--text-primary)" }}
             >
-              <Pencil className="h-3.5 w-3.5" />
-              Rename / Color
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onDelete(folder);
-              }}
-              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete Folder
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEdit(folder);
+                }}
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors hover:opacity-80"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Rename / Color
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(folder);
+                }}
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-red-500 transition-colors hover:bg-red-500/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

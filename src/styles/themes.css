@@ -1,35 +1,38 @@
 @import "tailwindcss";
 
 /* =========================================
-   BOI PORI — 4-MODE COLOR THEME SYSTEM
+   BOI PORI — 4-MODE EDITORIAL ARCHIVE THEME
    ========================================= */
 
 :root,
 [data-theme="light"] {
-  --bg-app: #f7f8fa;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f0f2f5;
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --border-subtle: #e4e4e7;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: rgba(79, 70, 229, 0.1);
-  --reader-stage: #e5e7eb;
+  --bg-app: #f5f3ee;
+  --bg-surface: #fbfaf7;
+  --bg-elevated: #eae6dd;
+  --text-primary: #161513;
+  --text-secondary: #686257;
+  --border-subtle: #d8d2c5;
+  --accent: #b85d19;
+  --accent-hover: #9a4b11;
+  --accent-soft: rgba(184, 93, 25, 0.11);
+  --accent-contrast: #fbfaf7;
+  --reader-stage: #e4dfd3;
   color-scheme: light;
 }
 
+/* Matte Charcoal & Vinyl Amber Dark Mode */
 [data-theme="dark"] {
-  --bg-app: #121418;
-  --bg-surface: #1b1e24;
-  --bg-elevated: #252932;
-  --text-primary: #f1f3f5;
-  --text-secondary: #9ca3af;
-  --border-subtle: #2e333d;
-  --accent: #818cf8;
-  --accent-hover: #6366f1;
-  --accent-soft: rgba(129, 140, 248, 0.14);
-  --reader-stage: #0d0f12;
+  --bg-app: #12110f;
+  --bg-surface: #181714;
+  --bg-elevated: #22201c;
+  --text-primary: #f2eee4;
+  --text-secondary: #8e887b;
+  --border-subtle: #2b2923;
+  --accent: #d9822b;
+  --accent-hover: #e59038;
+  --accent-soft: rgba(217, 130, 43, 0.15);
+  --accent-contrast: #12110f;
+  --reader-stage: #0d0c0a;
   color-scheme: dark;
 }
 
@@ -44,6 +47,7 @@
   --accent: #b45309;
   --accent-hover: #92400e;
   --accent-soft: rgba(180, 83, 9, 0.12);
+  --accent-contrast: #fbf6e9;
   --reader-stage: #e6dac0;
   color-scheme: light;
 }
@@ -51,16 +55,27 @@
 /* Pitch-Black OLED Midnight Mode */
 [data-theme="midnight"] {
   --bg-app: #000000;
-  --bg-surface: #0c0d10;
-  --bg-elevated: #16181e;
-  --text-primary: #d4d8e0;
-  --text-secondary: #7f8796;
-  --border-subtle: #1f222a;
-  --accent: #38bdf8;
-  --accent-hover: #0ea5e9;
-  --accent-soft: rgba(56, 189, 248, 0.14);
+  --bg-surface: #0b0a09;
+  --bg-elevated: #151412;
+  --text-primary: #ebe6da;
+  --text-secondary: #857f73;
+  --border-subtle: #22201b;
+  --accent: #d9822b;
+  --accent-hover: #e59038;
+  --accent-soft: rgba(217, 130, 43, 0.14);
+  --accent-contrast: #000000;
   --reader-stage: #000000;
   color-scheme: dark;
+}
+
+/* Editorial Font Utilities */
+.font-serif {
+  font-family: var(--font-serif), Georgia, Cambria, "Times New Roman", Times, serif;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
 }
 
 /* Base Body Styling */
@@ -74,7 +89,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Restore pointer cursor on interactive elements (Tailwind v4 sets default) */
+/* Restore pointer cursor on interactive elements */
 button:not(:disabled),
 [role="button"]:not([aria-disabled="true"]),
 a[href],
@@ -120,8 +135,8 @@ select:disabled {
 
 /* Subtle Custom Scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -130,7 +145,7 @@ select:disabled {
 
 ::-webkit-scrollbar-thumb {
   background: var(--border-subtle);
-  border-radius: 9999px;
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -202,7 +217,6 @@ select:disabled {
   animation: boi-pori-text 460ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
 }
 
-/* Holding down presses in and resets the keyframes; releasing fires the bounce */
 .boi-pori-logo:active > div:first-child {
   animation: none;
   transform: scale(0.93);
@@ -228,7 +242,6 @@ select:disabled {
     transform: none !important;
   }
 }
-
 
 /* =========================================
    BOI PORI — LIBRARY TICKER SLIDE-UP

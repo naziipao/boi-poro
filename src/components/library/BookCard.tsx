@@ -37,7 +37,7 @@ export function BookCard({
 
   useEffect(() => {
     if (!menuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
@@ -45,10 +45,10 @@ export function BookCard({
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenuOpen(false);
     };
-    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
     document.addEventListener("keydown", handleEsc);
     return () => {
-      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
     };
   }, [menuOpen]);
@@ -64,17 +64,20 @@ export function BookCard({
 
   return (
     <div
-      className="group relative flex flex-col overflow-visible rounded-2xl border transition-all hover:shadow-lg"
+      className="group relative flex flex-col overflow-visible rounded-sm border transition-colors"
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--border-subtle)",
       }}
     >
-      {/* Cover Link */}
+      {/* Cover Frame */}
       <Link
         href={`/read/${book.id}`}
-        className="relative block aspect-[3/4] w-full overflow-hidden rounded-t-2xl"
-        style={{ backgroundColor: "var(--bg-elevated)" }}
+        className="relative block aspect-[3/4] w-full overflow-hidden border-b"
+        style={{
+          backgroundColor: "var(--bg-elevated)",
+          borderColor: "var(--border-subtle)",
+        }}
       >
         {book.cover_data_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -89,15 +92,15 @@ export function BookCard({
             className="flex h-full w-full flex-col items-center justify-center p-5 text-center"
             style={{
               background:
-                "linear-gradient(145deg, var(--accent-soft), var(--bg-elevated))",
+                "linear-gradient(155deg, var(--bg-elevated), var(--bg-surface))",
             }}
           >
             <BookOpen
-              className="mb-3 h-9 w-9 opacity-75"
+              className="mb-3 h-8 w-8 opacity-80"
               style={{ color: "var(--accent)" }}
             />
             <p
-              className="line-clamp-3 text-xs font-semibold leading-snug"
+              className="line-clamp-3 font-serif text-sm font-bold leading-snug"
               style={{ color: "var(--text-primary)" }}
             >
               {book.title}
@@ -105,20 +108,21 @@ export function BookCard({
           </div>
         )}
 
-        {/* Top-left page badge */}
+        {/* Top-left Monospace Stamp */}
         <span
-          className="absolute left-2.5 top-2.5 rounded-full px-2 py-0.5 text-[11px] font-medium backdrop-blur-md"
+          className="absolute left-2 top-2 rounded-xs border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider backdrop-blur-md"
           style={{
-            backgroundColor: "rgba(15, 23, 42, 0.72)",
-            color: "#f8fafc",
+            backgroundColor: "rgba(18, 17, 15, 0.82)",
+            borderColor: "rgba(242, 238, 228, 0.16)",
+            color: "#f2eee4",
           }}
         >
-          {progressPercent > 0 ? `${progressPercent}%` : `${totalPages} pages`}
+          {progressPercent > 0 ? `${progressPercent}% READ` : `${totalPages} PP`}
         </span>
 
-        {/* Bottom reading progress bar */}
+        {/* Bottom Reading Progress Bar */}
         {progressPercent > 0 && (
-          <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/25">
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40">
             <div
               className="h-full transition-all"
               style={{
@@ -130,37 +134,39 @@ export function BookCard({
         )}
       </Link>
 
-      {/* Book Info + Menu */}
-      <div className="flex items-start justify-between gap-1.5 p-3">
+      {/* Editorial Metadata + Menu */}
+      <div className="flex items-start justify-between gap-2 p-3">
         <Link href={`/read/${book.id}`} className="min-w-0 flex-1">
           <h3
-            className="line-clamp-2 text-sm font-semibold leading-snug"
+            className="line-clamp-2 font-serif text-[15px] font-bold leading-snug tracking-tight transition-colors group-hover:opacity-90"
             style={{ color: "var(--text-primary)" }}
             title={book.title}
           >
             {book.title}
           </h3>
           <p
-            className="mt-1 truncate text-xs"
+            className="mt-1.5 truncate font-mono text-[10px] uppercase tracking-wider"
             style={{ color: "var(--text-secondary)" }}
           >
-            {progressPercent > 0
-              ? `p. ${lastPage} of ${totalPages}`
-              : `${totalPages} ${totalPages === 1 ? "page" : "pages"}`}
-            {book.file_size > 0 && ` · ${formatFileSize(book.file_size)}`}
+            {`${totalPages} ${totalPages === 1 ? "PAGE" : "PAGES"}`}
+            {book.file_size > 0 && ` // ${formatFileSize(book.file_size)}`}
           </p>
           {folderLabel && (
             <p
-              className="mt-1 truncate text-[11px] font-medium"
+              className="mt-1 truncate font-mono text-[10px] font-semibold uppercase tracking-wider"
               style={{ color: "var(--accent)" }}
             >
-              in {folderLabel}
+              IN {folderLabel}
             </p>
           )}
         </Link>
 
         {/* 3-dot Action Menu */}
-        <div ref={menuRef} className="relative shrink-0">
+        <div
+          ref={menuRef}
+          className="relative shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
           <button
             type="button"
             onClick={(e) => {
@@ -169,18 +175,22 @@ export function BookCard({
               setMenuOpen((prev) => !prev);
             }}
             aria-label={`Book actions for ${book.title}`}
-            className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="flex h-7 w-7 items-center justify-center rounded-xs border transition-colors"
             style={{
               color: "var(--text-secondary)",
+              borderColor: menuOpen ? "var(--border-subtle)" : "transparent",
               backgroundColor: menuOpen ? "var(--bg-elevated)" : "transparent",
             }}
           >
-            <MoreVertical className="h-4 w-4" />
+            <MoreVertical className="h-3.5 w-3.5" />
           </button>
 
           {menuOpen && (
             <div
-              className="absolute right-0 bottom-9 z-30 w-44 overflow-hidden rounded-xl border py-1 shadow-xl"
+              role="menu"
+              className="absolute right-0 bottom-8 z-30 w-44 overflow-hidden rounded-sm border py-1 shadow-xl"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -188,38 +198,41 @@ export function BookCard({
             >
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   onRename(book);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium transition-colors hover:opacity-80"
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors hover:opacity-80"
                 style={{ color: "var(--text-primary)" }}
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Rename Book
+                Rename
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   onMove(book);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium transition-colors hover:opacity-80"
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors hover:opacity-80"
                 style={{ color: "var(--text-primary)" }}
               >
                 <FolderInput className="h-3.5 w-3.5" />
-                Move to Folder
+                Move
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   onDelete(book);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10"
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-red-500 transition-colors hover:bg-red-500/10"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete Book
+                Delete
               </button>
             </div>
           )}

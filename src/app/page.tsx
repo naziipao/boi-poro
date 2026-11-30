@@ -1,17 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  ArrowLeft,
   ArrowUpDown,
   BookOpen,
   ChevronRight,
+  Folder as FolderIcon,
   FolderPlus,
   Home,
   Loader2,
   LogOut,
+  MoreHorizontal,
+  Pencil,
   Search,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -32,15 +37,17 @@ import {
 } from "@/components/library/UploadModal";
 
 type SortMode = "recent_opened" | "recent_added" | "title_asc";
+type StatusFilter = "all" | "in_progress" | "unread" | "completed";
+type ScopeFilter = "all" | "unfiled";
 
 const FOLDER_COLORS = [
-  "#6366f1",
-  "#0ea5e9",
+  "#d9822b",
+  "#b85d19",
   "#10b981",
-  "#f59e0b",
-  "#f43f5e",
+  "#0ea5e9",
   "#8b5cf6",
-  "#64748b",
+  "#f43f5e",
+  "#78716c",
 ];
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -77,8 +84,24 @@ function buildFolderOptions(folders: Folder[]): FolderOption[] {
   return options;
 }
 
+function isBookCompleted(book: Book): boolean {
+  const total = Math.max(1, book.total_pages || 1);
+  const last = Math.max(1, book.last_page || 1);
+  return (
+    (total > 1 && last >= total) ||
+    (total === 1 && Boolean(book.last_opened_at))
+  );
+}
+
+function isBookInProgress(book: Book): boolean {
+  if (isBookCompleted(book)) return false;
+  return (book.last_page || 1) > 1;
+}
+
 export default function LibraryPage() {
   const router = useRouter();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const sidebarMenuRef = useRef<HTMLDivElement>(null);
 
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>("");
@@ -86,9 +109,15 @@ export default function LibraryPage() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [hideCompleted, setHideCompleted] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("recent_opened");
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [sidebarMenuFolderId, setSidebarMenuFolderId] = useState<string | null>(
+    null
+  );
 
   // Modals
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -111,7 +140,10 @@ export default function LibraryPage() {
   const loadLibrary = useCallback(async () => {
     const [foldersRes, booksRes] = await Promise.all([
       supabase.from("folders").select("*").order("name", { ascending: true }),
-      supabase.from("books").select("*").order("created_at", { ascending: false }),
+      supabase
+        .from("books")
+        .select("*")
+        .order("created_at", { ascending: false }),
     ]);
 
     if (foldersRes.error) throw foldersRes.error;
@@ -164,6 +196,59 @@ export default function LibraryPage() {
     };
   }, [router, loadLibrary]);
 
+  // Close sidebar folder three-dot menu when clicking anywhere outside or pressing Escape
+  useEffect(() => {
+    if (!sidebarMenuFolderId) return;
+
+    const handleOutside = (e: PointerEvent) => {
+      if (
+        sidebarMenuRef.current &&
+        !sidebarMenuRef.current.contains(e.target as Node)
+      ) {
+        setSidebarMenuFolderId(null);
+      }
+    };
+
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSidebarMenuFolderId(null);
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [sidebarMenuFolderId]);
+
+  // Keyboard shortcuts: "/" or Ctrl/Cmd+K focuses the archive search bar
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (!isTyping && e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   const folderMap = useMemo(() => {
     const map = new Map<string, Folder>();
     for (const f of folders) map.set(f.id, f);
@@ -208,42 +293,98 @@ export default function LibraryPage() {
     return { subCount, bookCount };
   }, [folders, books]);
 
+  const unfiledCount = useMemo(
+    () => books.filter((b) => !b.folder_id).length,
+    [books]
+  );
+
+  const statusCounts = useMemo(() => {
+    let inProgress = 0;
+    let completed = 0;
+    let unread = 0;
+    for (const b of books) {
+      if (isBookCompleted(b)) completed++;
+      else if (isBookInProgress(b)) inProgress++;
+      else unread++;
+    }
+    return { inProgress, completed, unread };
+  }, [books]);
+
   const isSearching = searchQuery.trim().length > 0;
 
+  // Sidebar folder rail items: root folders when at root, or sibling/child folders when nested
+  const sidebarFolders = useMemo(() => {
+    const parentTarget = currentFolder ? currentFolder.parent_id ?? null : null;
+    return folders
+      .filter((f) => (f.parent_id ?? null) === parentTarget)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [folders, currentFolder]);
+
   const visibleFolders = useMemo(() => {
+    if (scopeFilter === "unfiled") return [];
     const q = searchQuery.trim().toLowerCase();
     const list = isSearching
       ? folders.filter((f) => f.name.toLowerCase().includes(q))
       : folders.filter((f) => (f.parent_id ?? null) === currentFolderId);
 
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [folders, currentFolderId, isSearching, searchQuery]);
+  }, [folders, currentFolderId, isSearching, searchQuery, scopeFilter]);
 
   const visibleBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = isSearching
-      ? books.filter((b) => b.title.toLowerCase().includes(q))
-      : books.filter((b) => (b.folder_id ?? null) === currentFolderId);
+    let list: Book[];
+
+    if (isSearching) {
+      list = books.filter((b) => b.title.toLowerCase().includes(q));
+    } else if (currentFolderId !== null) {
+      list = books.filter((b) => (b.folder_id ?? null) === currentFolderId);
+    } else if (scopeFilter === "unfiled") {
+      list = books.filter((b) => !b.folder_id);
+    } else {
+      // ALL BOOKS view: show every volume across all folders and root
+      list = books;
+    }
+
+    if (statusFilter === "in_progress") {
+      list = list.filter((b) => isBookInProgress(b));
+    } else if (statusFilter === "completed") {
+      list = list.filter((b) => isBookCompleted(b));
+    } else if (statusFilter === "unread") {
+      list = list.filter((b) => !isBookCompleted(b) && !isBookInProgress(b));
+    }
+
+    if (hideCompleted && statusFilter !== "completed") {
+      list = list.filter((b) => !isBookCompleted(b));
+    }
 
     return [...list].sort((a, b) => {
       if (sortMode === "title_asc") return a.title.localeCompare(b.title);
       if (sortMode === "recent_added") {
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        return (
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
       }
       const aTime = new Date(a.last_opened_at ?? a.created_at).getTime();
       const bTime = new Date(b.last_opened_at ?? b.created_at).getTime();
       return bTime - aTime;
     });
-  }, [books, currentFolderId, isSearching, searchQuery, sortMode]);
+  }, [
+    books,
+    currentFolderId,
+    isSearching,
+    searchQuery,
+    scopeFilter,
+    statusFilter,
+    hideCompleted,
+    sortMode,
+  ]);
 
   const tickerBooks = useMemo(() => {
     let scopedBooks: Book[];
 
     if (currentFolderId === null) {
-      // Main page: cycle through all books available in the library
       scopedBooks = books;
     } else {
-      // Folder view: include books in this folder and any nested subfolders
       const allowedFolderIds = new Set<string>([currentFolderId]);
       let added = true;
       while (added) {
@@ -264,28 +405,22 @@ export default function LibraryPage() {
       );
     }
 
-    return [...scopedBooks].sort((a, b) => {
-      if (sortMode === "title_asc") return a.title.localeCompare(b.title);
-      if (sortMode === "recent_added") {
-        return (
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
-      }
-      const aTime = new Date(a.last_opened_at ?? a.created_at).getTime();
-      const bTime = new Date(b.last_opened_at ?? b.created_at).getTime();
-      return bTime - aTime;
-    });
-  }, [books, folders, currentFolderId, sortMode]);
+    // Keep ticker order stable and independent of the catalog Sort dropdown
+    return [...scopedBooks].sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }, [books, folders, currentFolderId]);
 
   const continueReadingBooks = useMemo(() => {
     return books
-      .filter((b) => Boolean(b.last_opened_at))
+      .filter((b) => isBookInProgress(b))
       .sort(
         (a, b) =>
-          new Date(b.last_opened_at).getTime() -
-          new Date(a.last_opened_at).getTime()
+          new Date(b.last_opened_at ?? b.created_at).getTime() -
+          new Date(a.last_opened_at ?? a.created_at).getTime()
       )
-      .slice(0, 4);
+      .slice(0, 3);
   }, [books]);
 
   const handleReconnectDrive = async () => {
@@ -303,6 +438,13 @@ export default function LibraryPage() {
     clearCachedDriveToken();
     await supabase.auth.signOut();
     router.replace("/login");
+  };
+
+  const resetToRoot = () => {
+    setCurrentFolderId(null);
+    setScopeFilter("all");
+    setStatusFilter("all");
+    setSearchQuery("");
   };
 
   const openCreateFolder = () => {
@@ -455,7 +597,10 @@ export default function LibraryPage() {
           );
           return;
         }
-        console.warn("Drive delete warning (proceeding with DB delete):", driveErr);
+        console.warn(
+          "Drive delete warning (proceeding with DB delete):",
+          driveErr
+        );
       }
 
       const { error } = await supabase.from("books").delete().eq("id", book.id);
@@ -478,109 +623,245 @@ export default function LibraryPage() {
             className="h-5 w-5 animate-spin"
             style={{ color: "var(--accent)" }}
           />
-          <span className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            Loading your library...
+          <span
+            className="font-mono text-xs uppercase tracking-widest"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            LOADING ARCHIVE...
           </span>
         </div>
       </div>
     );
   }
 
+  const activeScopeTitle = isSearching
+    ? `SEARCH // "${searchQuery.trim()}"`
+    : currentFolder
+      ? `FOLDER // ${currentFolder.name}`
+      : scopeFilter === "unfiled"
+        ? "ROOT // UNFILED VOLUMES"
+        : statusFilter === "in_progress"
+          ? "STATUS // IN PROGRESS"
+          : statusFilter === "completed"
+            ? "STATUS // COMPLETED"
+            : statusFilter === "unread"
+              ? "STATUS // UNREAD"
+              : "ALL ARCHIVE VOLUMES";
+
   return (
     <div
-      className="min-h-screen pb-16 transition-colors"
-      style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)" }}
+      className="min-h-screen pb-20 transition-colors"
+      style={{
+        backgroundColor: "var(--bg-app)",
+        color: "var(--text-primary)",
+      }}
     >
-      {/* Top Navbar */}
+      {/* Editorial Top Bar */}
       <header
         className="sticky top-0 z-30 border-b backdrop-blur-md"
         style={{
-          backgroundColor: "color-mix(in srgb, var(--bg-surface) 88%, transparent)",
+          backgroundColor:
+            "color-mix(in srgb, var(--bg-app) 90%, transparent)",
           borderColor: "var(--border-subtle)",
         }}
       >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Brand */}
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          {/* Brand Masthead */}
           <button
             type="button"
-            onClick={() => {
-              setCurrentFolderId(null);
-              setSearchQuery("");
-            }}
-            className="boi-pori-logo flex items-center gap-2.5 text-left"
+            onClick={resetToRoot}
+            className="boi-pori-logo flex items-center gap-3 text-left"
           >
             <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-xs"
-              style={{ backgroundColor: "var(--accent)" }}
+              className="flex h-9 w-9 items-center justify-center rounded-sm shadow-xs"
+              style={{
+                backgroundColor: "var(--accent)",
+                color: "var(--accent-contrast)",
+              }}
             >
-              <BookOpen className="h-5 w-5" />
+              <BookOpen className="h-4 w-4" />
             </div>
             <div>
-              <span className="block text-base font-bold leading-tight">
+              <span className="block font-serif text-lg font-bold leading-none tracking-tight">
                 Boi Pori
               </span>
               <span
-                className="hidden text-[11px] sm:block"
+                className="mt-1 block font-mono text-[9px] uppercase tracking-[0.22em]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                {books.length} {books.length === 1 ? "book" : "books"}
+                PERSONAL ARCHIVE // PDF
               </span>
             </div>
           </button>
 
-          {/* Search */}
-          <div className="order-3 w-full sm:order-2 sm:max-w-md sm:flex-1">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
-                style={{ color: "var(--text-secondary)" }}
-              />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search all books & folders..."
-                className="w-full rounded-xl border py-2 pl-9 pr-9 text-sm outline-none transition-colors focus:ring-2"
-                style={{
-                  backgroundColor: "var(--bg-elevated)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
+          {/* Center Editorial Nav Links */}
+          <nav
+            aria-label="Primary archive sections"
+            className="hidden items-center gap-6 md:flex"
+          >
+            <button
+              type="button"
+              onClick={resetToRoot}
+              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors"
+              style={{
+                color:
+                  currentFolderId === null &&
+                  scopeFilter === "all" &&
+                  statusFilter === "all"
+                    ? "var(--accent)"
+                    : "var(--text-secondary)",
+              }}
+            >
+              ARCHIVE
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentFolderId(null);
+                setScopeFilter("all");
+                setStatusFilter("in_progress");
+              }}
+              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors"
+              style={{
+                color:
+                  statusFilter === "in_progress"
+                    ? "var(--accent)"
+                    : "var(--text-secondary)",
+              }}
+            >
+              READING
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentFolderId(null);
+                setScopeFilter("unfiled");
+                setStatusFilter("all");
+              }}
+              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors"
+              style={{
+                color:
+                  scopeFilter === "unfiled"
+                    ? "var(--accent)"
+                    : "var(--text-secondary)",
+              }}
+            >
+              UNFILED
+            </button>
+            <button
+              type="button"
+              onClick={openCreateFolder}
+              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors hover:opacity-80"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              + FOLDER
+            </button>
+            <button
+              type="button"
+              onClick={() => setUploadOpen(true)}
+              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors hover:opacity-80"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              + UPLOAD
+            </button>
+          </nav>
 
-          {/* Right Controls */}
-          <div className="order-2 flex items-center gap-2 sm:order-3">
+          {/* Right Status + Theme + Sign Out */}
+          <div className="flex items-center gap-2.5">
+            <span
+              className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] lg:inline-flex"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: "var(--accent)" }}
+              />
+              {books.length} {books.length === 1 ? "VOLUME" : "BOOKS"}
+            </span>
+
             <ThemeSwitcher />
+
             <button
               type="button"
               onClick={handleSignOut}
               title={`Sign out (${userEmail})`}
-              className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-opacity hover:opacity-80"
+              className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-mono text-[11px] uppercase tracking-wider transition-opacity hover:opacity-80"
               style={{
-                backgroundColor: "var(--bg-elevated)",
+                backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
                 color: "var(--text-secondary)",
               }}
             >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden md:inline">Sign Out</span>
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">EXIT</span>
             </button>
           </div>
         </div>
       </header>
+
+      {/* Editorial Display Masthead ("The Library") */}
+      <section
+        className="border-b"
+        style={{ borderColor: "var(--border-subtle)" }}
+      >
+        <div className="mx-auto max-w-7xl px-4 pb-6 pt-7 sm:px-6 sm:pb-7 sm:pt-9">
+          <p
+            className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em]"
+            style={{ color: "var(--accent)" }}
+          >
+            {currentFolder
+              ? `DIRECTORY // ${breadcrumbs.map((b) => b.name).join(" / ")}`
+              : "THE READING FLOOR // PERSONAL ARCHIVE"}
+          </p>
+
+          <div className="mt-2 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div className="min-w-0">
+              <h1 className="truncate font-serif text-4xl font-bold tracking-tight sm:text-5xl">
+                {currentFolder ? `${currentFolder.name}.` : "The Library"}
+              </h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className="font-mono text-[11px] uppercase tracking-[0.14em]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                SHOWING {visibleBooks.length} OF {books.length} VOLUMES · DRIVE
+                SYNCED
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openCreateFolder}
+                  className="inline-flex items-center gap-1.5 rounded-sm border px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors hover:opacity-85"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  New Folder
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setUploadOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-sm px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider shadow-xs transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: "var(--accent)",
+                    color: "var(--accent-contrast)",
+                  }}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload PDF
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Available Items Ticker Bar (Main page & inside folders only) */}
       <LibraryTickerBar
@@ -588,17 +869,79 @@ export default function LibraryPage() {
         folderName={currentFolder?.name ?? null}
       />
 
-      <main className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+      {/* Full-Width Archive Search Bar */}
+      <div className="mx-auto max-w-7xl px-4 pt-2.5 sm:px-6">
+        <div
+          className="relative flex items-center rounded-sm border transition-colors"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <Search
+            className="pointer-events-none ml-3.5 h-4 w-4 shrink-0"
+            style={{ color: "var(--text-secondary)" }}
+          />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search title, folder, notes, or catalog index..."
+            className="w-full bg-transparent px-3 py-2.5 font-mono text-xs outline-none placeholder:opacity-65"
+            style={{ color: "var(--text-primary)" }}
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="mr-2.5 rounded-xs p-1 transition-opacity hover:opacity-75"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <div
+              className="mr-3 hidden shrink-0 items-center gap-1 font-mono text-[10px] sm:flex"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <kbd
+                className="rounded-xs border px-1.5 py-0.5"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                /
+              </kbd>
+              <span>or</span>
+              <kbd
+                className="rounded-xs border px-1.5 py-0.5"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                Ctrl K
+              </kbd>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
         {/* Error Banner */}
         {bannerError && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-red-500/40 bg-red-500/10 px-4 py-3 font-mono text-xs text-red-500">
             <span>{bannerError}</span>
             <div className="flex items-center gap-2">
               {bannerError.toLowerCase().includes("drive") && (
                 <button
                   type="button"
                   onClick={handleReconnectDrive}
-                  className="rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white"
+                  className="rounded-xs bg-red-600 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-white"
                 >
                   Reconnect Drive
                 </button>
@@ -614,118 +957,27 @@ export default function LibraryPage() {
           </div>
         )}
 
-        {/* Continue Reading Strip */}
-        {!isSearching &&
-          currentFolderId === null &&
-          continueReadingBooks.length > 0 && (
-            <section className="mb-8">
-              <h2
-                className="mb-3 text-xs font-semibold uppercase tracking-wider"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                Continue Reading
-              </h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {continueReadingBooks.map((book) => {
-                  const pct = Math.min(
-                    100,
-                    Math.round(
-                      (Math.max(1, book.last_page) /
-                        Math.max(1, book.total_pages)) *
-                        100
-                    )
-                  );
-                  return (
-                    <Link
-                      key={book.id}
-                      href={`/read/${book.id}`}
-                      className="flex items-center gap-3 rounded-xl border p-2.5 transition-all hover:shadow-md"
-                      style={{
-                        backgroundColor: "var(--bg-surface)",
-                        borderColor: "var(--border-subtle)",
-                      }}
-                    >
-                      <div
-                        className="h-14 w-11 shrink-0 overflow-hidden rounded-lg"
-                        style={{ backgroundColor: "var(--bg-elevated)" }}
-                      >
-                        {book.cover_data_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={book.cover_data_url}
-                            alt={book.title}
-                            className="h-full w-full object-cover object-top"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center">
-                            <BookOpen
-                              className="h-4 w-4"
-                              style={{ color: "var(--accent)" }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">
-                          {book.title}
-                        </p>
-                        <p
-                          className="mt-0.5 text-xs"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          Page {book.last_page} of {book.total_pages} · {pct}%
-                        </p>
-                        <div
-                          className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full"
-                          style={{ backgroundColor: "var(--bg-elevated)" }}
-                        >
-                          <div
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${pct}%`,
-                              backgroundColor: "var(--accent)",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-        {/* Toolbar: Breadcrumbs + Actions */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          {isSearching ? (
-            <div className="flex items-center gap-2 text-sm">
-              <span style={{ color: "var(--text-secondary)" }}>
-                Search results for
-              </span>
-              <span className="font-semibold">&ldquo;{searchQuery}&rdquo;</span>
-            </div>
-          ) : (
+        {/* Breadcrumbs Strip when inside a folder */}
+        {!isSearching && currentFolderId !== null && (
+          <div
+            className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-sm border px-3 py-2"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
             <nav
               aria-label="Folder breadcrumbs"
-              className="flex flex-wrap items-center gap-1 text-sm"
+              className="flex flex-wrap items-center gap-1 font-mono text-[11px] uppercase tracking-wider"
             >
               <button
                 type="button"
                 onClick={() => setCurrentFolderId(null)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-medium transition-colors"
-                style={{
-                  color:
-                    currentFolderId === null
-                      ? "var(--text-primary)"
-                      : "var(--text-secondary)",
-                  backgroundColor:
-                    currentFolderId === null
-                      ? "var(--bg-elevated)"
-                      : "transparent",
-                }}
+                className="inline-flex items-center gap-1.5 rounded-xs px-2 py-1 transition-colors hover:opacity-80"
+                style={{ color: "var(--text-secondary)" }}
               >
-                <Home className="h-4 w-4" />
-                Library
+                <Home className="h-3.5 w-3.5" />
+                ARCHIVE
               </button>
 
               {breadcrumbs.map((crumb, idx) => {
@@ -733,20 +985,17 @@ export default function LibraryPage() {
                 return (
                   <div key={crumb.id} className="flex items-center gap-1">
                     <ChevronRight
-                      className="h-4 w-4"
+                      className="h-3.5 w-3.5"
                       style={{ color: "var(--text-secondary)" }}
                     />
                     <button
                       type="button"
                       onClick={() => setCurrentFolderId(crumb.id)}
-                      className="max-w-[160px] truncate rounded-lg px-2 py-1 font-medium transition-colors"
+                      className="max-w-[180px] truncate rounded-xs px-2 py-1 font-semibold transition-colors"
                       style={{
                         color: isLast
-                          ? "var(--text-primary)"
+                          ? "var(--accent)"
                           : "var(--text-secondary)",
-                        backgroundColor: isLast
-                          ? "var(--bg-elevated)"
-                          : "transparent",
                       }}
                     >
                       {crumb.name}
@@ -755,180 +1004,603 @@ export default function LibraryPage() {
                 );
               })}
             </nav>
-          )}
-
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs"
-              style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              <ArrowUpDown className="h-3.5 w-3.5" />
-              <select
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as SortMode)}
-                aria-label="Sort books"
-                className="bg-transparent text-xs font-medium outline-none"
-                style={{ color: "var(--text-primary)" }}
-              >
-                <option value="recent_opened">Recently Opened</option>
-                <option value="recent_added">Recently Added</option>
-                <option value="title_asc">Title A–Z</option>
-              </select>
-            </div>
 
             <button
               type="button"
-              onClick={openCreateFolder}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-opacity hover:opacity-85"
+              onClick={() =>
+                setCurrentFolderId(currentFolder?.parent_id ?? null)
+              }
+              className="inline-flex items-center gap-1.5 rounded-xs border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors hover:opacity-80"
               style={{
-                backgroundColor: "var(--bg-surface)",
+                backgroundColor: "var(--bg-elevated)",
                 borderColor: "var(--border-subtle)",
                 color: "var(--text-primary)",
               }}
             >
-              <FolderPlus className="h-4 w-4" />
-              New Folder
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
-              style={{ backgroundColor: "var(--accent)" }}
-            >
-              <Upload className="h-4 w-4" />
-              Upload PDF
+              <ArrowLeft className="h-3 w-3" />
+              Back
             </button>
           </div>
-        </div>
-
-        {/* Folders Section */}
-        {visibleFolders.length > 0 && (
-          <section className="mb-8">
-            <h2
-              className="mb-3 text-xs font-semibold uppercase tracking-wider"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              Folders
-            </h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {visibleFolders.map((folder) => (
-                <FolderCard
-                  key={folder.id}
-                  folder={folder}
-                  subfolderCount={folderCounts.subCount.get(folder.id) ?? 0}
-                  bookCount={folderCounts.bookCount.get(folder.id) ?? 0}
-                  onOpen={(f) => {
-                    setCurrentFolderId(f.id);
-                    setSearchQuery("");
-                  }}
-                  onEdit={openEditFolder}
-                  onDelete={handleDeleteFolder}
-                />
-              ))}
-            </div>
-          </section>
         )}
 
-        {/* Books Section */}
-        {visibleBooks.length > 0 && (
-          <section>
-            <h2
-              className="mb-3 text-xs font-semibold uppercase tracking-wider"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {currentFolderId && !isSearching ? "Books in this Folder" : "Books"}
-            </h2>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {visibleBooks.map((book) => (
-                <BookCard
-                  key={book.id}
-                  book={book}
-                  folderLabel={
-                    isSearching && book.folder_id
-                      ? folderMap.get(book.folder_id)?.name ?? null
-                      : null
-                  }
-                  onRename={(b) => {
-                    setRenamingBook(b);
-                    setBookTitleInput(b.title);
-                  }}
-                  onMove={(b) => {
-                    setMovingBook(b);
-                    setMoveTargetFolderId(b.folder_id ?? "");
-                  }}
-                  onDelete={handleDeleteBook}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Empty State */}
-        {visibleFolders.length === 0 && visibleBooks.length === 0 && (
-          <div
-            className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-16 text-center"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            <div
-              className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
-              style={{
-                backgroundColor: "var(--accent-soft)",
-                color: "var(--accent)",
-              }}
-            >
-              <BookOpen className="h-7 w-7" />
-            </div>
-            <h3 className="text-base font-semibold">
-              {isSearching
-                ? "No matching books or folders"
-                : currentFolderId
-                  ? "This folder is empty"
-                  : "Your bookshelf is ready"}
-            </h3>
-            <p
-              className="mt-1.5 max-w-sm text-sm"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {isSearching
-                ? "Try a different keyword or clear the search bar."
-                : "Upload a PDF to start reading, or create a folder to organize your books."}
-            </p>
-            {!isSearching && (
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white"
-                  style={{ backgroundColor: "var(--accent)" }}
+        {/* Two-Column Editorial Archive Grid: Left Filter Rail + Right Catalog */}
+        <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
+          {/* Left Sidebar Rail */}
+          <aside className="w-full shrink-0 space-y-6 lg:w-64 xl:w-72">
+            {/* Folder Index Box */}
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <span
+                  className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
+                  style={{ color: "var(--text-secondary)" }}
                 >
-                  <Upload className="h-4 w-4" />
-                  Upload Your First PDF
-                </button>
+                  {currentFolder ? "DIRECTORY SHELVES" : "ARCHIVE FOLDERS"}
+                </span>
                 <button
                   type="button"
                   onClick={openCreateFolder}
-                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium"
-                  style={{
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-primary)",
-                  }}
+                  className="font-mono text-[10px] uppercase tracking-wider transition-opacity hover:opacity-75"
+                  style={{ color: "var(--accent)" }}
                 >
-                  <FolderPlus className="h-4 w-4" />
-                  New Folder
+                  + NEW
                 </button>
               </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {/* All Books */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentFolderId(null);
+                    setScopeFilter("all");
+                    setSearchQuery("");
+                  }}
+                  className="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors"
+                  style={{
+                    backgroundColor:
+                      currentFolderId === null && scopeFilter === "all"
+                        ? "var(--accent)"
+                        : "var(--bg-surface)",
+                    borderColor:
+                      currentFolderId === null && scopeFilter === "all"
+                        ? "var(--accent)"
+                        : "var(--border-subtle)",
+                    color:
+                      currentFolderId === null && scopeFilter === "all"
+                        ? "var(--accent-contrast)"
+                        : "var(--text-primary)",
+                  }}
+                >
+                  <span className="truncate font-semibold">ALL BOOKS</span>
+                  <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
+                    {books.length}
+                  </span>
+                </button>
+
+                {/* Unfiled Root Books */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentFolderId(null);
+                    setScopeFilter("unfiled");
+                    setSearchQuery("");
+                  }}
+                  className="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors"
+                  style={{
+                    backgroundColor:
+                      currentFolderId === null && scopeFilter === "unfiled"
+                        ? "var(--accent)"
+                        : "var(--bg-surface)",
+                    borderColor:
+                      currentFolderId === null && scopeFilter === "unfiled"
+                        ? "var(--accent)"
+                        : "var(--border-subtle)",
+                    color:
+                      currentFolderId === null && scopeFilter === "unfiled"
+                        ? "var(--accent-contrast)"
+                        : "var(--text-primary)",
+                  }}
+                >
+                  <span className="truncate font-semibold">UNFILED</span>
+                  <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
+                    {unfiledCount}
+                  </span>
+                </button>
+
+                {/* Dynamic Folders */}
+                {sidebarFolders.map((folder) => {
+                  const isActive = currentFolderId === folder.id;
+                  const count = folderCounts.bookCount.get(folder.id) ?? 0;
+                  const menuOpen = sidebarMenuFolderId === folder.id;
+
+                  return (
+                    <div
+                      key={folder.id}
+                      ref={menuOpen ? sidebarMenuRef : null}
+                      className="group relative"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentFolderId(folder.id);
+                          setScopeFilter("all");
+                          setSearchQuery("");
+                          setSidebarMenuFolderId(null);
+                        }}
+                        title={folder.name}
+                        className="flex w-full items-center justify-between gap-1.5 rounded-sm border px-2.5 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors"
+                        style={{
+                          backgroundColor: isActive
+                            ? "var(--accent)"
+                            : "var(--bg-surface)",
+                          borderColor: isActive
+                            ? "var(--accent)"
+                            : "var(--border-subtle)",
+                          color: isActive
+                            ? "var(--accent-contrast)"
+                            : "var(--text-primary)",
+                        }}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <FolderIcon
+                            className="h-3 w-3 shrink-0"
+                            style={{
+                              color: isActive
+                                ? "var(--accent-contrast)"
+                                : folder.color || "var(--accent)",
+                            }}
+                          />
+                          <span className="truncate font-semibold">
+                            {folder.name}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
+                          {count}
+                        </span>
+                      </button>
+
+                      {/* Small folder quick-edit trigger on hover */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSidebarMenuFolderId(menuOpen ? null : folder.id);
+                        }}
+                        aria-label={`Manage ${folder.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        className={`absolute -right-1 -top-1 ${
+                          menuOpen ? "flex" : "hidden"
+                        } h-4 w-4 items-center justify-center rounded-xs border group-hover:flex lg:flex`}
+                        style={{
+                          backgroundColor: "var(--bg-elevated)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        <MoreHorizontal className="h-2.5 w-2.5" />
+                      </button>
+
+                      {menuOpen && (
+                        <div
+                          role="menu"
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute left-0 top-9 z-30 w-36 overflow-hidden rounded-sm border py-1 shadow-xl"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSidebarMenuFolderId(null);
+                              openEditFolder(folder);
+                            }}
+                            className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-[10px] uppercase tracking-wider"
+                            style={{ color: "var(--text-primary)" }}
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSidebarMenuFolderId(null);
+                              handleDeleteFolder(folder);
+                            }}
+                            className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-[10px] uppercase tracking-wider text-red-500"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Reading Status Box (Mirrors Genre / Tags Rail) */}
+            <div>
+              <span
+                className="mb-2.5 block font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                READING STATUS
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: "all", label: "ALL", count: books.length },
+                    {
+                      id: "in_progress",
+                      label: "READING",
+                      count: statusCounts.inProgress,
+                    },
+                    {
+                      id: "unread",
+                      label: "UNREAD",
+                      count: statusCounts.unread,
+                    },
+                    {
+                      id: "completed",
+                      label: "FINISHED",
+                      count: statusCounts.completed,
+                    },
+                  ] as const
+                ).map((item) => {
+                  const active = statusFilter === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setStatusFilter(item.id)}
+                      className="flex items-center justify-between rounded-sm border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors"
+                      style={{
+                        backgroundColor: active
+                          ? "var(--accent)"
+                          : "var(--bg-surface)",
+                        borderColor: active
+                          ? "var(--accent)"
+                          : "var(--border-subtle)",
+                        color: active
+                          ? "var(--accent-contrast)"
+                          : "var(--text-secondary)",
+                      }}
+                    >
+                      <span className="font-semibold">{item.label}</span>
+                      <span className="tabular-nums opacity-80">
+                        {item.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hide Completed Toggle (Mirrors "HIDE SOLD PIECES") */}
+            <div
+              className="border-t pt-4"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <span
+                className="mb-2.5 block font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                VISIBILITY
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hideCompleted}
+                onClick={() => setHideCompleted((prev) => !prev)}
+                className="flex w-full items-center gap-3 rounded-sm border px-3 py-2 text-left transition-colors"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <span
+                  className="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors"
+                  style={{
+                    backgroundColor: hideCompleted
+                      ? "var(--accent)"
+                      : "var(--bg-elevated)",
+                  }}
+                >
+                  <span
+                    className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                      hideCompleted ? "translate-x-4" : "translate-x-0.5"
+                    }`}
+                  />
+                </span>
+                <span
+                  className="font-mono text-[10px] font-semibold uppercase tracking-wider"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  HIDE FINISHED BOOKS
+                </span>
+              </button>
+            </div>
+          </aside>
+
+          {/* Right Main Catalog Column */}
+          <div className="min-w-0 flex-1">
+            {/* Continue Reading Strip */}
+            {!isSearching &&
+              currentFolderId === null &&
+              scopeFilter === "all" &&
+              statusFilter === "all" &&
+              continueReadingBooks.length > 0 && (
+                <section className="mb-7">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h2
+                      className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      CONTINUE READING // RECENT SESSIONS
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {continueReadingBooks.map((book) => {
+                      const pct = Math.min(
+                        100,
+                        Math.round(
+                          (Math.max(1, book.last_page) /
+                            Math.max(1, book.total_pages)) *
+                            100
+                        )
+                      );
+                      return (
+                        <Link
+                          key={book.id}
+                          href={`/read/${book.id}`}
+                          className="flex items-center gap-3 rounded-sm border p-2.5 transition-colors hover:opacity-90"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        >
+                          <div
+                            className="h-14 w-10 shrink-0 overflow-hidden rounded-xs border"
+                            style={{
+                              backgroundColor: "var(--bg-elevated)",
+                              borderColor: "var(--border-subtle)",
+                            }}
+                          >
+                            {book.cover_data_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={book.cover_data_url}
+                                alt={book.title}
+                                className="h-full w-full object-cover object-top"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center">
+                                <BookOpen
+                                  className="h-4 w-4"
+                                  style={{ color: "var(--accent)" }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-serif text-sm font-bold">
+                              {book.title}
+                            </p>
+                            <p
+                              className="mt-0.5 font-mono text-[10px] uppercase tracking-wider"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              P.{book.last_page}/{book.total_pages} · {pct}%
+                            </p>
+                            <div
+                              className="mt-1.5 h-1 w-full overflow-hidden"
+                              style={{ backgroundColor: "var(--bg-elevated)" }}
+                            >
+                              <div
+                                className="h-full"
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor: "var(--accent)",
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+            {/* Catalog Section Bar + Sort Dropdown */}
+            <div
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b pb-3"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <span
+                className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {activeScopeTitle}
+              </span>
+
+              <div className="flex items-center gap-2">
+                <span
+                  className="font-mono text-[10px] uppercase tracking-wider"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  SORT
+                </span>
+                <div
+                  className="flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <ArrowUpDown className="h-3 w-3" />
+                  <select
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    aria-label="Sort books"
+                    className="bg-transparent font-mono text-[11px] font-medium outline-none"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <option value="recent_opened">Recently Opened</option>
+                    <option value="recent_added">Recently Added</option>
+                    <option value="title_asc">Title A–Z</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Subfolders Grid (shown when inside a folder with subfolders or when searching) */}
+            {(currentFolderId !== null || isSearching) &&
+              visibleFolders.length > 0 && (
+                <section className="mb-7">
+                  <h2
+                    className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {isSearching ? "MATCHING FOLDERS" : "SUBDIRECTORIES"}
+                  </h2>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                    {visibleFolders.map((folder) => (
+                      <FolderCard
+                        key={folder.id}
+                        folder={folder}
+                        subfolderCount={
+                          folderCounts.subCount.get(folder.id) ?? 0
+                        }
+                        bookCount={folderCounts.bookCount.get(folder.id) ?? 0}
+                        onOpen={(f) => {
+                          setCurrentFolderId(f.id);
+                          setScopeFilter("all");
+                          setSearchQuery("");
+                        }}
+                        onEdit={openEditFolder}
+                        onDelete={handleDeleteFolder}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+            {/* Books Grid */}
+            {visibleBooks.length > 0 ? (
+              <section>
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                  {visibleBooks.map((book) => (
+                    <BookCard
+                      key={book.id}
+                      book={book}
+                      folderLabel={
+                        (isSearching ||
+                          (currentFolderId === null &&
+                            scopeFilter === "all")) &&
+                        book.folder_id
+                          ? folderMap.get(book.folder_id)?.name ?? null
+                          : null
+                      }
+                      onRename={(b) => {
+                        setRenamingBook(b);
+                        setBookTitleInput(b.title);
+                      }}
+                      onMove={(b) => {
+                        setMovingBook(b);
+                        setMoveTargetFolderId(b.folder_id ?? "");
+                      }}
+                      onDelete={handleDeleteBook}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : (
+              !(
+                (currentFolderId !== null || isSearching) &&
+                visibleFolders.length > 0
+              ) && (
+                <div
+                  className="flex flex-col items-center justify-center rounded-sm border border-dashed px-6 py-16 text-center"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  <div
+                    className="mb-4 flex h-12 w-12 items-center justify-center rounded-sm"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      color: "var(--accent)",
+                    }}
+                  >
+                    <BookOpen className="h-6 w-6" />
+                  </div>
+                  <h3 className="font-serif text-lg font-bold">
+                    {isSearching
+                      ? "No matching volumes found."
+                      : currentFolderId
+                        ? "This directory is empty."
+                        : scopeFilter === "unfiled"
+                          ? "No unfiled volumes."
+                          : statusFilter !== "all" || hideCompleted
+                            ? "No volumes match this filter."
+                            : "Your archive is ready."}
+                  </h3>
+                  <p
+                    className="mt-1.5 max-w-sm font-mono text-xs"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {isSearching ||
+                    scopeFilter === "unfiled" ||
+                    statusFilter !== "all" ||
+                    hideCompleted
+                      ? "Try another title keyword or reset active filters."
+                      : "Upload a PDF volume to start reading, or create a folder shelf."}
+                  </p>
+                  {!isSearching &&
+                    scopeFilter !== "unfiled" &&
+                    statusFilter === "all" &&
+                    !hideCompleted && (
+                      <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setUploadOpen(true)}
+                          className="inline-flex items-center gap-2 rounded-sm px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider"
+                          style={{
+                            backgroundColor: "var(--accent)",
+                            color: "var(--accent-contrast)",
+                          }}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Upload PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openCreateFolder}
+                          className="inline-flex items-center gap-2 rounded-sm border px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider"
+                          style={{
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          <FolderPlus className="h-3.5 w-3.5" />
+                          New Folder
+                        </button>
+                      </div>
+                    )}
+                </div>
+              )
             )}
           </div>
-        )}
+        </div>
       </main>
 
       {/* Upload PDF Modal */}
@@ -948,23 +1620,25 @@ export default function LibraryPage() {
       {/* Create / Edit Folder Modal */}
       {folderModalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
           onClick={() => !savingFolder && setFolderModalMode(null)}
         >
           <form
             onSubmit={handleSaveFolder}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-sm border p-5 shadow-2xl"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="mb-4 text-base font-bold">
-              {folderModalMode === "create" ? "New Folder" : "Edit Folder"}
+            <h2 className="mb-4 font-serif text-lg font-bold">
+              {folderModalMode === "create"
+                ? "New Directory Folder"
+                : "Edit Folder"}
             </h2>
             <label
-              className="mb-1 block text-xs font-medium"
+              className="mb-1.5 block font-mono text-[10px] font-semibold uppercase tracking-wider"
               style={{ color: "var(--text-secondary)" }}
             >
               Folder Name
@@ -976,7 +1650,7 @@ export default function LibraryPage() {
               value={folderNameInput}
               onChange={(e) => setFolderNameInput(e.target.value)}
               placeholder="e.g. Computer Science"
-              className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2"
+              className="w-full rounded-sm border px-3 py-2 text-sm outline-none focus:ring-1"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-subtle)",
@@ -985,10 +1659,10 @@ export default function LibraryPage() {
             />
 
             <label
-              className="mb-2 mt-4 block text-xs font-medium"
+              className="mb-2 mt-4 block font-mono text-[10px] font-semibold uppercase tracking-wider"
               style={{ color: "var(--text-secondary)" }}
             >
-              Color
+              Tag Color
             </label>
             <div className="flex items-center gap-2.5">
               {FOLDER_COLORS.map((hex) => (
@@ -997,7 +1671,7 @@ export default function LibraryPage() {
                   type="button"
                   onClick={() => setFolderColorInput(hex)}
                   aria-label={`Select color ${hex}`}
-                  className="h-7 w-7 rounded-full transition-transform hover:scale-110"
+                  className="h-6 w-6 rounded-xs transition-transform hover:scale-110"
                   style={{
                     backgroundColor: hex,
                     outline:
@@ -1013,7 +1687,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={savingFolder}
                 onClick={() => setFolderModalMode(null)}
-                className="rounded-xl border px-3.5 py-2 text-xs font-medium"
+                className="rounded-sm border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -1024,8 +1698,11 @@ export default function LibraryPage() {
               <button
                 type="submit"
                 disabled={savingFolder || !folderNameInput.trim()}
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: "var(--accent)" }}
+                className="rounded-sm px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                }}
               >
                 {savingFolder ? "Saving..." : "Save"}
               </button>
@@ -1037,26 +1714,26 @@ export default function LibraryPage() {
       {/* Rename Book Modal */}
       {renamingBook && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
           onClick={() => !savingBook && setRenamingBook(null)}
         >
           <form
             onSubmit={handleRenameBook}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-sm border p-5 shadow-2xl"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="mb-4 text-base font-bold">Rename Book</h2>
+            <h2 className="mb-4 font-serif text-lg font-bold">Rename Volume</h2>
             <input
               type="text"
               autoFocus
               required
               value={bookTitleInput}
               onChange={(e) => setBookTitleInput(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2"
+              className="w-full rounded-sm border px-3 py-2 text-sm outline-none focus:ring-1"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-subtle)",
@@ -1068,7 +1745,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={savingBook}
                 onClick={() => setRenamingBook(null)}
-                className="rounded-xl border px-3.5 py-2 text-xs font-medium"
+                className="rounded-sm border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -1079,8 +1756,11 @@ export default function LibraryPage() {
               <button
                 type="submit"
                 disabled={savingBook || !bookTitleInput.trim()}
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: "var(--accent)" }}
+                className="rounded-sm px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                }}
               >
                 {savingBook ? "Saving..." : "Save"}
               </button>
@@ -1092,21 +1772,21 @@ export default function LibraryPage() {
       {/* Move Book Modal */}
       {movingBook && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
           onClick={() => !savingBook && setMovingBook(null)}
         >
           <form
             onSubmit={handleMoveBook}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-sm border p-5 shadow-2xl"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="mb-1 text-base font-bold">Move Book</h2>
+            <h2 className="mb-1 font-serif text-lg font-bold">Move Volume</h2>
             <p
-              className="mb-4 truncate text-xs"
+              className="mb-4 truncate font-mono text-xs"
               style={{ color: "var(--text-secondary)" }}
             >
               {movingBook.title}
@@ -1114,7 +1794,7 @@ export default function LibraryPage() {
             <select
               value={moveTargetFolderId}
               onChange={(e) => setMoveTargetFolderId(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+              className="w-full rounded-sm border px-3 py-2 font-mono text-xs outline-none"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-subtle)",
@@ -1133,7 +1813,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={savingBook}
                 onClick={() => setMovingBook(null)}
-                className="rounded-xl border px-3.5 py-2 text-xs font-medium"
+                className="rounded-sm border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -1144,8 +1824,11 @@ export default function LibraryPage() {
               <button
                 type="submit"
                 disabled={savingBook}
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: "var(--accent)" }}
+                className="rounded-sm px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-contrast)",
+                }}
               >
                 {savingBook ? "Moving..." : "Move"}
               </button>

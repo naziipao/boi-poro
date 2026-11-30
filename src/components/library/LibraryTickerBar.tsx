@@ -1,18 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Book } from "@/lib/supabase";
 
+type TickerBook = Pick<Book, "id" | "title">;
+
 interface LibraryTickerBarProps {
-  /** Books currently available on the main page or inside the active folder */
-  books: Pick<Book, "id" | "title">[];
-  /** Pass the current folder's name when inside a folder; omit/null on the main page */
+  books: TickerBook[];
   folderName?: string | null;
-  /** Interval between upward transitions in ms (default: 3200) */
   intervalMs?: number;
-  /** Optional custom click handler; defaults to opening /read/[bookId] */
   onSelectBook?: (bookId: string) => void;
+}
+
+interface TickerState {
+  activeIndex: number;
+  exitingBook: TickerBook | null;
+  transitionKey: number;
 }
 
 export function LibraryTickerBar({
@@ -24,56 +28,52 @@ export function LibraryTickerBar({
   const pathname = usePathname();
   const router = useRouter();
 
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [exitingBook, setExitingBook] = useState<Pick<
-    Book,
-    "id" | "title"
-  > | null>(null);
-  const [transitionKey, setTransitionKey] = useState(0);
+  const [ticker, setTicker] = useState<TickerState>({
+    activeIndex: 0,
+    exitingBook: null,
+    transitionKey: 0,
+  });
   const [isPaused, setIsPaused] = useState(false);
 
-  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Build a stable signature so switching folders or updating the list resets cleanly
   const listSignature = useMemo(
     () => `${folderName ?? "root"}:${books.map((b) => b.id).join(",")}`,
     [folderName, books]
   );
 
   useEffect(() => {
-    setActiveIndex(0);
-    setExitingBook(null);
-    setTransitionKey((k) => k + 1);
+    setTicker({
+      activeIndex: 0,
+      exitingBook: null,
+      transitionKey: 0,
+    });
   }, [listSignature]);
-
-  useEffect(() => {
-    return () => {
-      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     if (books.length <= 1 || isPaused) return;
 
     const timer = setInterval(() => {
-      setActiveIndex((prev) => {
-        const safePrev = prev < books.length ? prev : 0;
+      setTicker((prev) => {
+        const safePrev = prev.activeIndex < books.length ? prev.activeIndex : 0;
         const next = (safePrev + 1) % books.length;
-
-        setExitingBook(books[safePrev] ?? null);
-        setTransitionKey((k) => k + 1);
-
-        if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
-        exitTimerRef.current = setTimeout(() => {
-          setExitingBook(null);
-        }, 440);
-
-        return next;
+        return {
+          activeIndex: next,
+          exitingBook: books[safePrev] ?? null,
+          transitionKey: prev.transitionKey + 1,
+        };
       });
     }, intervalMs);
 
     return () => clearInterval(timer);
   }, [books, intervalMs, isPaused]);
+
+  useEffect(() => {
+    if (!ticker.exitingBook) return;
+    const clearTimer = setTimeout(() => {
+      setTicker((prev) => ({ ...prev, exitingBook: null }));
+    }, 440);
+
+    return () => clearTimeout(clearTimer);
+  }, [ticker.transitionKey, ticker.exitingBook]);
 
   // Never render inside the PDF reader route
   if (pathname?.startsWith("/read")) {
@@ -85,7 +85,7 @@ export function LibraryTickerBar({
     return null;
   }
 
-  const safeIndex = activeIndex < books.length ? activeIndex : 0;
+  const safeIndex = ticker.activeIndex < books.length ? ticker.activeIndex : 0;
   const currentBook = books[safeIndex];
   const badgeLabel = folderName ? folderName : "IN LIBRARY";
 
@@ -99,19 +99,18 @@ export function LibraryTickerBar({
   };
 
   return (
-    <div className="w-full px-4 pt-3 sm:px-6">
+    <div className="w-full px-4 pt-4 sm:px-6">
       <div
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className="mx-auto flex h-10 max-w-7xl items-center justify-between gap-3 rounded-xl border px-3.5 shadow-xs transition-colors"
+        className="mx-auto flex h-9 max-w-7xl items-center justify-between gap-3 rounded-sm border px-3 transition-colors"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
-        {/* Left: Pulsing Dot + Status Label + Vertical Slide-Up Book Title */}
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          {/* Status Indicator Dot */}
+        {/* Left: Amber Dot + Monospace Scope + Vertical Slide-Up Title */}
+        <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
           <span className="relative flex h-2 w-2 shrink-0">
             <span
               className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60"
@@ -123,38 +122,43 @@ export function LibraryTickerBar({
             />
           </span>
 
-          {/* Context Badge (Main Library vs Active Folder) */}
           <span
-            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-            style={{
-              backgroundColor: "var(--accent-soft)",
-              color: "var(--accent)",
-            }}
+            className="max-w-[130px] shrink-0 truncate font-semibold sm:max-w-[190px]"
+            style={{ color: "var(--text-secondary)" }}
           >
             {badgeLabel}
           </span>
 
-          {/* Vertical Transition Viewport */}
-          <div className="relative h-6 min-w-0 flex-1 overflow-hidden">
-            {exitingBook && (
+          <span
+            className="shrink-0"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            //
+          </span>
+
+          {/* Slide-Up Viewport */}
+          <div className="relative h-5 min-w-0 flex-1 overflow-hidden">
+            {ticker.exitingBook && (
               <div
-                key={`exit-${transitionKey}-${exitingBook.id}`}
+                key={`exit-${ticker.transitionKey}-${ticker.exitingBook.id}`}
                 aria-hidden="true"
-                className="ticker-item-exit pointer-events-none absolute inset-0 flex items-center truncate text-xs font-semibold sm:text-sm"
+                className="ticker-item-exit pointer-events-none absolute inset-0 flex items-center font-mono text-[11px] font-semibold uppercase tracking-wider"
                 style={{ color: "var(--text-primary)" }}
               >
-                <span className="truncate">{exitingBook.title}</span>
+                <span className="truncate">{ticker.exitingBook.title}</span>
               </div>
             )}
 
             <button
-              key={`enter-${transitionKey}-${currentBook.id}`}
+              key={`enter-${ticker.transitionKey}-${currentBook.id}`}
               type="button"
               onClick={handleOpenCurrent}
               title={`Open "${currentBook.title}"`}
               className={`${
-                transitionKey > 0 && books.length > 1 ? "ticker-item-enter" : ""
-              } absolute inset-0 flex w-full items-center text-left text-xs font-semibold transition-opacity hover:opacity-80 sm:text-sm`}
+                ticker.transitionKey > 0 && books.length > 1
+                  ? "ticker-item-enter"
+                  : ""
+              } absolute inset-0 flex w-full items-center text-left font-mono text-[11px] font-semibold uppercase tracking-wider transition-opacity hover:opacity-80`}
               style={{ color: "var(--text-primary)" }}
             >
               <span className="truncate">{currentBook.title}</span>
@@ -162,15 +166,16 @@ export function LibraryTickerBar({
           </div>
         </div>
 
-        {/* Right: Current / Total Counter (e.g., 4/18) */}
+        {/* Right: Archive Counter */}
         <span
-          className="shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums"
-          style={{
-            backgroundColor: "var(--bg-elevated)",
-            color: "var(--text-secondary)",
-          }}
+          className="shrink-0 font-mono text-[11px] uppercase tabular-nums tracking-wider"
+          style={{ color: "var(--text-secondary)" }}
         >
-          {safeIndex + 1}/{books.length}
+          INDEX:{" "}
+          <strong style={{ color: "var(--text-primary)" }}>
+            {String(safeIndex + 1).padStart(2, "0")}/
+            {String(books.length).padStart(2, "0")}
+          </strong>
         </span>
       </div>
     </div>
