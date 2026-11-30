@@ -816,7 +816,7 @@ export default function LibraryPage() {
 
           <div className="mt-2 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="min-w-0">
-              <h1 className="truncate font-serif text-4xl font-bold tracking-tight sm:text-5xl">
+              <h1 className="truncate pb-1.5 font-serif text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
                 {currentFolder ? `${currentFolder.name}.` : "The Library"}
               </h1>
             </div>
