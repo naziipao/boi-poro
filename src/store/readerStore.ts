@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type { StrokePoint } from "@/lib/supabase";
 
-export const MIN_ZOOM = 0.4;
-export const MAX_ZOOM = 3;
+export const MIN_ZOOM = 0.25;
+export const MAX_ZOOM = 8;
 export const ZOOM_STEP = 0.15;
 
 export type AppTheme = "light" | "sepia" | "dark" | "midnight";

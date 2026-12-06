@@ -48,6 +48,8 @@ import {
 import { DriveAuthError, downloadPdfFromDrive } from "@/lib/storage";
 import { getPdfJs } from "@/lib/pdfHelper";
 import {
+  MAX_ZOOM,
+  MIN_ZOOM,
   useReaderStore,
   type EraserMode,
   type ReaderTool,
@@ -576,16 +578,48 @@ export default function ReaderPage() {
   const panStartRef = useRef({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 });
 
   // Pending scroll sync after zoom state commits (prevents visual jump/flash)
+  // Remembers which spot of which page sat under the zoom focus point, so the
+  // same spot can be put back under the finger/cursor after the real zoom lands.
   const pendingZoomScrollRef = useRef<{
-    scrollLeft: number;
-    scrollTop: number;
+    page: number | null;
+    fx: number;
+    fy: number;
+    px: number;
+    py: number;
+    fallbackLeft: number;
+    fallbackTop: number;
   } | null>(null);
+
+  // Live (GPU-only) zoom session: the stage is scaled with a CSS transform while
+  // the user zooms, and the sharp re-render is committed once zooming settles.
+  const liveZoomRef = useRef<{
+    active: boolean;
+    baseZoom: number;
+    targetZoom: number;
+    px: number;
+    py: number;
+    page: number | null;
+    fx: number;
+    fy: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    clearOnLayout: boolean;
+  }>({
+    active: false,
+    baseZoom: 1,
+    targetZoom: 1,
+    px: 0,
+    py: 0,
+    page: null,
+    fx: 0,
+    fy: 0,
+    timer: null,
+    clearOnLayout: false,
+  });
 
   const pinchStateRef = useRef<{
     active: boolean;
     startDist: number;
     startZoom: number;
-    currentRatio: number;
     startMidX: number;
     startMidY: number;
     lastMidX: number;
@@ -594,21 +628,51 @@ export default function ReaderPage() {
     active: false,
     startDist: 0,
     startZoom: 1,
-    currentRatio: 1,
     startMidX: 0,
     startMidY: 0,
     lastMidX: 0,
     lastMidY: 0,
   });
 
-  // Apply pending scroll position synchronously before paint whenever zoom updates
+  // After the real zoom lands: drop the temporary transform and put the page spot
+  // that was under the focus point back under it, all before the browser paints.
   useLayoutEffect(() => {
+    const live = liveZoomRef.current;
+    const stage = pinchStageRef.current;
+    if (live.clearOnLayout && stage) {
+      stage.style.transition = "";
+      stage.style.transform = "";
+      stage.style.transformOrigin = "";
+      stage.style.willChange = "";
+      live.clearOnLayout = false;
+    }
+
     const pending = pendingZoomScrollRef.current;
     const container = scrollContainerRef.current;
     if (pending && container) {
       pendingZoomScrollRef.current = null;
-      container.scrollLeft = Math.max(0, pending.scrollLeft);
-      container.scrollTop = Math.max(0, pending.scrollTop);
+      let left = pending.fallbackLeft;
+      let top = pending.fallbackTop;
+      const el =
+        pending.page !== null
+          ? pageElementsRef.current.get(pending.page)
+          : undefined;
+      if (el) {
+        const cRect = container.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        left =
+          container.scrollLeft +
+          (r.left - cRect.left) +
+          pending.fx * r.width -
+          pending.px;
+        top =
+          container.scrollTop +
+          (r.top - cRect.top) +
+          pending.fy * r.height -
+          pending.py;
+      }
+      container.scrollLeft = Math.max(0, left);
+      container.scrollTop = Math.max(0, top);
     }
   }, [zoom]);
 
@@ -637,30 +701,172 @@ export default function ReaderPage() {
     };
   }, []);
 
-  // Helper for button/wheel zoom anchored at viewport center or cursor
-  const applyAnchoredZoom = useCallback(
-    (nextRawZoom: number, anchorX?: number, anchorY?: number) => {
-      const prevZoom = zoomRef.current;
-      const nextZoom = Math.min(3, Math.max(0.4, Number(nextRawZoom.toFixed(3))));
-      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+  // Updates every "125%" label directly (no React re-render) while zooming live
+  const setZoomLabels = useCallback((value: number) => {
+    const text = `${Math.round(value * 100)}%`;
+    document.querySelectorAll<HTMLElement>("[data-zoom-label]").forEach((el) => {
+      const node = el.firstChild;
+      if (node && node.nodeType === 3) node.nodeValue = text;
+    });
+  }, []);
 
+  // Finds which page (and which fraction of it) is under a point of the viewer
+  const captureAnchor = useCallback((px: number, py: number) => {
+    const container = scrollContainerRef.current;
+    if (!container) return { page: null as number | null, fx: 0, fy: 0 };
+    const cRect = container.getBoundingClientRect();
+    const x = cRect.left + px;
+    const y = cRect.top + py;
+    let bestPage: number | null = null;
+    let bestDist = Infinity;
+    let bestRect: DOMRect | null = null;
+    pageElementsRef.current.forEach((el, page) => {
+      const r = el.getBoundingClientRect();
+      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (d < bestDist) {
+        bestDist = d;
+        bestPage = page;
+        bestRect = r;
+      }
+    });
+    if (bestPage === null || !bestRect) return { page: null, fx: 0, fy: 0 };
+    const r = bestRect as DOMRect;
+    return {
+      page: bestPage as number,
+      fx: (x - r.left) / Math.max(1, r.width),
+      fy: (y - r.top) / Math.max(1, r.height),
+    };
+  }, []);
+
+  // Starts a live zoom session around a focus point (no-op if one is running)
+  const beginLiveZoom = useCallback(
+    (px: number, py: number) => {
+      const live = liveZoomRef.current;
+      if (live.active) return;
       const container = scrollContainerRef.current;
-      if (container) {
-        const px = anchorX ?? container.clientWidth / 2;
-        const py = anchorY ?? container.clientHeight / 2;
-        const contentX = container.scrollLeft + px;
-        const contentY = container.scrollTop + py;
-        const ratio = nextZoom / prevZoom;
+      const stage = pinchStageRef.current;
+      if (!container || !stage) return;
 
-        pendingZoomScrollRef.current = {
-          scrollLeft: contentX * ratio - px,
-          scrollTop: contentY * ratio - py,
-        };
+      const anchor = captureAnchor(px, py);
+      live.active = true;
+      live.baseZoom = zoomRef.current;
+      live.targetZoom = zoomRef.current;
+      live.px = px;
+      live.py = py;
+      live.page = anchor.page;
+      live.fx = anchor.fx;
+      live.fy = anchor.fy;
+
+      const cRect = container.getBoundingClientRect();
+      const sRect = stage.getBoundingClientRect();
+      stage.style.transformOrigin = `${cRect.left + px - sRect.left}px ${
+        cRect.top + py - sRect.top
+      }px`;
+      stage.style.willChange = "transform";
+    },
+    [captureAnchor]
+  );
+
+  // Moves the live zoom to a new target using only a CSS transform (instant, GPU)
+  const applyLiveZoom = useCallback(
+    (target: number, animate: boolean, panX = 0, panY = 0) => {
+      const live = liveZoomRef.current;
+      const stage = pinchStageRef.current;
+      if (!live.active || !stage) return;
+      const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, target));
+      live.targetZoom = next;
+      const ratio = next / live.baseZoom;
+      stage.style.transition = animate
+        ? "transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1)"
+        : "none";
+      stage.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${ratio})`;
+      setZoomLabels(next);
+    },
+    [setZoomLabels]
+  );
+
+  // Ends the live session: do the real, sharp zoom once
+  const commitLiveZoom = useCallback(
+    (finalPx?: number, finalPy?: number) => {
+      const live = liveZoomRef.current;
+      if (live.timer) {
+        clearTimeout(live.timer);
+        live.timer = null;
+      }
+      if (!live.active) return;
+      live.active = false;
+
+      const stage = pinchStageRef.current;
+      const container = scrollContainerRef.current;
+      const next = live.targetZoom;
+      const base = live.baseZoom;
+
+      if (Math.abs(next - base) < 0.002 || !container) {
+        if (stage) {
+          stage.style.transition = "";
+          stage.style.transform = "";
+          stage.style.transformOrigin = "";
+          stage.style.willChange = "";
+        }
+        setZoomLabels(base);
+        return;
       }
 
-      setZoom(nextZoom);
+      const px = finalPx ?? live.px;
+      const py = finalPy ?? live.py;
+      const ratio = next / base;
+      pendingZoomScrollRef.current = {
+        page: live.page,
+        fx: live.fx,
+        fy: live.fy,
+        px,
+        py,
+        fallbackLeft: (container.scrollLeft + live.px) * ratio - px,
+        fallbackTop: (container.scrollTop + live.py) * ratio - py,
+      };
+      live.clearOnLayout = true;
+      setZoom(next);
+
+      // Safety net: never leave the temporary transform stuck on the stage
+      setTimeout(() => {
+        const l = liveZoomRef.current;
+        const st = pinchStageRef.current;
+        if (l.clearOnLayout && st) {
+          st.style.transition = "";
+          st.style.transform = "";
+          st.style.transformOrigin = "";
+          st.style.willChange = "";
+          l.clearOnLayout = false;
+        }
+      }, 400);
     },
-    [setZoom]
+    [setZoom, setZoomLabels]
+  );
+
+  const scheduleLiveCommit = useCallback(
+    (ms: number) => {
+      const live = liveZoomRef.current;
+      if (live.timer) clearTimeout(live.timer);
+      live.timer = setTimeout(() => commitLiveZoom(), ms);
+    },
+    [commitLiveZoom]
+  );
+
+  // Zoom button steps: each click multiplies the zoom, animated smoothly
+  const stepZoom = useCallback(
+    (direction: 1 | -1) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      beginLiveZoom(container.clientWidth / 2, container.clientHeight / 2);
+      const live = liveZoomRef.current;
+      const factor = 1.25;
+      applyLiveZoom(
+        direction > 0 ? live.targetZoom * factor : live.targetZoom / factor,
+        true
+      );
+      scheduleLiveCommit(260);
+    },
+    [beginLiveZoom, applyLiveZoom, scheduleLiveCommit]
   );
 
   // Non-passive native touch listeners on the PDF stage so 2-finger pinch never triggers browser zoom
@@ -670,42 +876,10 @@ export default function ReaderPage() {
 
     const commitPinchGesture = () => {
       if (!pinchStateRef.current.active) return;
-
-      const {
-        startZoom,
-        currentRatio,
-        startMidX,
-        startMidY,
-        lastMidX,
-        lastMidY,
-      } = pinchStateRef.current;
-
+      const { lastMidX, lastMidY } = pinchStateRef.current;
       pinchStateRef.current.active = false;
       setIsPinching(false);
-
-      const stage = pinchStageRef.current;
-      if (stage) {
-        stage.style.transform = "";
-        stage.style.transformOrigin = "";
-        stage.style.willChange = "";
-      }
-
-      const nextZoom = Math.min(
-        3,
-        Math.max(0.4, Number((startZoom * currentRatio).toFixed(3)))
-      );
-
-      if (Math.abs(nextZoom - startZoom) > 0.005) {
-        const ratio = nextZoom / startZoom;
-        const contentX = container.scrollLeft + startMidX;
-        const contentY = container.scrollTop + startMidY;
-
-        pendingZoomScrollRef.current = {
-          scrollLeft: contentX * ratio - lastMidX,
-          scrollTop: contentY * ratio - lastMidY,
-        };
-        setZoom(nextZoom);
-      }
+      commitLiveZoom(lastMidX, lastMidY);
     };
 
     const onNativeTouchStart = (e: TouchEvent) => {
@@ -721,24 +895,23 @@ export default function ReaderPage() {
         const midY =
           (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
 
+        // Join a running live zoom (e.g. a button animation) or start a new one
+        beginLiveZoom(midX, midY);
+        const live = liveZoomRef.current;
+        if (live.timer) {
+          clearTimeout(live.timer);
+          live.timer = null;
+        }
+
         pinchStateRef.current = {
           active: true,
           startDist: Math.max(12, dist),
-          startZoom: zoomRef.current,
-          currentRatio: 1,
-          startMidX: midX,
-          startMidY: midY,
-          lastMidX: midX,
-          lastMidY: midY,
+          startZoom: live.targetZoom,
+          startMidX: live.px,
+          startMidY: live.py,
+          lastMidX: live.px,
+          lastMidY: live.py,
         };
-
-        const stage = pinchStageRef.current;
-        if (stage) {
-          stage.style.transformOrigin = `${container.scrollLeft + midX}px ${
-            container.scrollTop + midY
-          }px`;
-          stage.style.willChange = "transform";
-        }
 
         setIsPinching(true);
         return;
@@ -768,23 +941,18 @@ export default function ReaderPage() {
           (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
 
         const rawRatio = dist / pinchStateRef.current.startDist;
-        const clampedZoom = Math.min(
-          3,
-          Math.max(0.4, pinchStateRef.current.startZoom * rawRatio)
-        );
-        const effectiveRatio = clampedZoom / pinchStateRef.current.startZoom;
-
         const panDx = midX - pinchStateRef.current.startMidX;
         const panDy = midY - pinchStateRef.current.startMidY;
 
-        pinchStateRef.current.currentRatio = effectiveRatio;
         pinchStateRef.current.lastMidX = midX;
         pinchStateRef.current.lastMidY = midY;
 
-        const stage = pinchStageRef.current;
-        if (stage) {
-          stage.style.transform = `translate3d(${panDx}px, ${panDy}px, 0) scale(${effectiveRatio})`;
-        }
+        applyLiveZoom(
+          pinchStateRef.current.startZoom * rawRatio,
+          false,
+          panDx,
+          panDy
+        );
         return;
       }
 
@@ -827,15 +995,17 @@ export default function ReaderPage() {
       container.removeEventListener("touchend", onNativeTouchEnd);
       container.removeEventListener("touchcancel", onNativeTouchEnd);
     };
-  }, [setZoom]);
+  }, [beginLiveZoom, applyLiveZoom, commitLiveZoom]);
 
-  // Ctrl/Cmd + Mouse Scroll (and trackpad pinch) to zoom in/out anchored at cursor
+  // Ctrl/Cmd + Mouse Scroll (and trackpad pinch) to zoom smoothly at the cursor
   useEffect(() => {
     const handleWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
 
-      const prevZoom = zoomRef.current;
+      const container = scrollContainerRef.current;
+      if (!container) return;
+
       const normalizedDelta =
         e.deltaMode === 1
           ? e.deltaY * 16
@@ -843,29 +1013,25 @@ export default function ReaderPage() {
             ? e.deltaY * 100
             : e.deltaY;
       const clampedDelta = Math.max(-120, Math.min(120, normalizedDelta));
-      const factor = Math.exp(-clampedDelta * 0.0018);
-      const nextZoom = prevZoom * factor;
+      const factor = Math.exp(-clampedDelta * 0.0022);
 
-      const container = scrollContainerRef.current;
-      if (container) {
-        const rect = container.getBoundingClientRect();
-        const pointerX = Math.max(
-          0,
-          Math.min(rect.width, e.clientX - rect.left)
-        );
-        const pointerY = Math.max(
-          0,
-          Math.min(rect.height, e.clientY - rect.top)
-        );
-        applyAnchoredZoom(nextZoom, pointerX, pointerY);
-      } else {
-        applyAnchoredZoom(nextZoom);
-      }
+      const rect = container.getBoundingClientRect();
+      const pointerX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const pointerY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+
+      beginLiveZoom(pointerX, pointerY);
+      const live = liveZoomRef.current;
+      // Mouse-wheel notches glide; smooth trackpad deltas follow the fingers directly
+      applyLiveZoom(
+        live.targetZoom * factor,
+        e.deltaMode !== 0 || Math.abs(e.deltaY) >= 50
+      );
+      scheduleLiveCommit(170);
     };
 
     window.addEventListener("wheel", handleWheel, { passive: false });
     return () => window.removeEventListener("wheel", handleWheel);
-  }, [applyAnchoredZoom]);
+  }, [beginLiveZoom, applyLiveZoom, scheduleLiveCommit]);
 
   // Catch-up fetch for tab resume / reconnect
   const refreshAnnotationsFromServer = useCallback(async () => {
@@ -1435,21 +1601,29 @@ export default function ReaderPage() {
   );
 
   const handleFitWidth = () => {
+    // Drop any in-progress live zoom so it cannot fight the fit-to-width
+    const live = liveZoomRef.current;
+    if (live.timer) clearTimeout(live.timer);
+    live.timer = null;
+    live.active = false;
+    const stage = pinchStageRef.current;
+    if (stage) {
+      stage.style.transition = "";
+      stage.style.transform = "";
+      stage.style.transformOrigin = "";
+      stage.style.willChange = "";
+    }
     const containerWidth = scrollContainerRef.current?.clientWidth ?? 800;
-    const fit = Math.max(0.4, (containerWidth - 24) / basePageSize.width);
+    const fit = Math.max(MIN_ZOOM, (containerWidth - 24) / basePageSize.width);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollLeft = 0;
     }
     setZoom(fit);
   };
 
-  const handleZoomIn = () => {
-    applyAnchoredZoom(zoomRef.current + 0.15);
-  };
+  const handleZoomIn = () => stepZoom(1);
 
-  const handleZoomOut = () => {
-    applyAnchoredZoom(zoomRef.current - 0.15);
-  };
+  const handleZoomOut = () => stepZoom(-1);
 
   // --- Bookmark CRUD Handlers ---
 
@@ -2936,8 +3110,11 @@ export default function ReaderPage() {
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[42px] text-center font-medium">
-              {Math.round(zoom * 100)}%
+            <span
+              data-zoom-label
+              className="min-w-[42px] text-center font-medium"
+            >
+              {`${Math.round(zoom * 100)}%`}
             </span>
             <button
               type="button"
@@ -3159,9 +3336,10 @@ export default function ReaderPage() {
               type="button"
               onClick={handleFitWidth}
               title="Fit width"
+              data-zoom-label
               className="px-1.5 text-xs font-semibold tabular-nums touch-manipulation"
             >
-              {Math.round(zoom * 100)}%
+              {`${Math.round(zoom * 100)}%`}
             </button>
             <button
               type="button"
