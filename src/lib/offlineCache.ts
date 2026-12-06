@@ -80,17 +80,19 @@ export async function getCachedPdf(
 export async function cachePdf(
   driveFileId: string,
   data: ArrayBuffer
-): Promise<void> {
+): Promise<boolean> {
   try {
     const db = await getOfflineDB();
-    if (!db) return;
+    if (!db) return false;
     await db.put("pdfs", {
       driveFileId,
       data: data.slice(0),
       cachedAt: Date.now(),
     });
+    return true;
   } catch {
-    // Ignore quota errors so reading still works without offline cache
+    // Quota errors must not stop reading; the caller decides whether it matters
+    return false;
   }
 }
 

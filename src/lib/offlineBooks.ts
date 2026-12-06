@@ -76,10 +76,26 @@ export async function saveBookOffline(book: Book): Promise<void> {
     // Ask the browser not to throw the saved books away when it is short of space
     void navigator.storage?.persist?.();
 
-    await downloadPdfFromDrive(id, (pct) => {
-      set({ progress: { ...state.progress, [id]: pct } });
-    });
+    await downloadPdfFromDrive(
+      id,
+      (pct) => {
+        set({ progress: { ...state.progress, [id]: pct } });
+      },
+      { mustSaveOffline: true }
+    );
+    // The PDF is safely on the device now. Everything below only makes the reader page
+    // and notes available offline too, so a hiccup there must not report a failed save.
+    await saveExtras(book).catch((err) => console.warn("Offline extras skipped:", err));
+  } finally {
+    const { [id]: _done, ...rest } = state.progress;
+    void _done;
+    set({ progress: rest });
+    await refreshSaved();
+  }
+}
 
+async function saveExtras(book: Book): Promise<void> {
+  {
     // Remember the book details and annotations (same queries the reader makes)
     await Promise.all([
       supabase.from("books").select(BOOK_LIST_COLUMNS).eq("id", book.id).single(),
@@ -108,11 +124,6 @@ export async function saveBookOffline(book: Book): Promise<void> {
     await getPdfJs().catch(() => {});
     cachePageForOffline(`/read/${book.id}`);
     cachePageForOffline("/");
-  } finally {
-    const { [id]: _done, ...rest } = state.progress;
-    void _done;
-    set({ progress: rest });
-    await refreshSaved();
   }
 }
 
