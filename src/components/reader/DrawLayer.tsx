@@ -19,7 +19,18 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import type { DrawingStroke, Highlight, StrokePoint } from "@/lib/supabase";
+import {
+  SAFETY_MARGIN,
+  covers,
+  findScrollParent,
+  getRenderBudget,
+  isLiveZooming,
+  planTile,
+  visibleRegion,
+  type Rect,
+} from "@/lib/pageRegion";
 import {
   useReaderStore,
   type CopiedStroke,
@@ -104,32 +115,6 @@ interface ActiveTextDraft {
   text: string;
   color: string;
   fontSize: number;
-}
-
-function getSafeDpr(cssWidth: number, cssHeight: number): number {
-  const isMobile =
-    typeof window !== "undefined" &&
-    (window.matchMedia?.("(pointer: coarse)").matches ||
-      window.innerWidth < 768);
-
-  const maxDpr = isMobile ? 2 : 2.5;
-  const maxPixels = isMobile ? 10_000_000 : 24_000_000;
-  const maxDim = isMobile ? 4096 : 8192;
-
-  let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-  const area = Math.max(1, cssWidth * cssHeight);
-
-  if (area * dpr * dpr > maxPixels) {
-    dpr = Math.sqrt(maxPixels / area);
-  }
-  if (cssWidth * dpr > maxDim) {
-    dpr = Math.min(dpr, maxDim / cssWidth);
-  }
-  if (cssHeight * dpr > maxDim) {
-    dpr = Math.min(dpr, maxDim / cssHeight);
-  }
-
-  return Math.max(0.5, dpr);
 }
 
 function drawSmoothPath(
@@ -448,7 +433,6 @@ export function DrawLayer({
   onDeleteTextAnnotation,
 }: DrawLayerProps) {
   const {
-    currentPage,
     textColor,
     textFontSize,
     eraserMode,
@@ -466,10 +450,42 @@ export function DrawLayer({
     pasteRequestNonce,
     setCopiedItems,
     clearCopiedStrokes,
-  } = useReaderStore();
+  } = useReaderStore(
+    useShallow((s) => ({
+      textColor: s.textColor,
+      textFontSize: s.textFontSize,
+      eraserMode: s.eraserMode,
+      eraserSize: s.eraserSize,
+      selectedPage: s.selectedPage,
+      selectedStrokeIds: s.selectedStrokeIds,
+      selectedTextIds: s.selectedTextIds,
+      toggleSelectedStroke: s.toggleSelectedStroke,
+      toggleSelectedText: s.toggleSelectedText,
+      setGroupSelection: s.setGroupSelection,
+      clearAllSelections: s.clearAllSelections,
+      copiedStrokes: s.copiedStrokes,
+      copiedTexts: s.copiedTexts,
+      copiedFromPage: s.copiedFromPage,
+      pasteRequestNonce: s.pasteRequestNonce,
+      setCopiedItems: s.setCopiedItems,
+      clearCopiedStrokes: s.clearCopiedStrokes,
+    }))
+  );
+  // Only re-render when this page gains or loses "current page" status
+  const isCurrentPage = useReaderStore((s) => s.currentPage === pageNumber);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  // Invisible, page-sized surface that receives pen / eraser / lasso pointer events
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Where the strokes are actually painted (only the on-screen part of the page)
+  const paintRef = useRef<HTMLCanvasElement>(null);
+  const paintStateRef = useRef<{
+    region: Rect;
+    dpr: number;
+    full: boolean;
+    width: number;
+    height: number;
+  } | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const textEditorRef = useRef<HTMLTextAreaElement>(null);
   const textBoxElsRef = useRef(new Map<string, HTMLDivElement>());
@@ -716,27 +732,87 @@ export function DrawLayer({
   }, [pasteMenuPos]);
 
   const redrawAll = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || width <= 0 || height <= 0) return;
-
-    const dpr = getSafeDpr(width, height);
-    canvas.width = Math.max(1, Math.floor(width * dpr));
-    canvas.height = Math.max(1, Math.floor(height * dpr));
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-
-    const scaleFactor = width / 800;
-    const selectedSet = new Set(pageSelectedStrokeIds);
+    const canvas = paintRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container || width <= 0 || height <= 0) return;
 
     const strokesToDraw = pixelWorkingRef.current
       ? pixelWorkingRef.current.map((w) => w.stroke)
       : strokes;
+    const hasLiveStroke = currentPointsRef.current.length > 0;
+
+    // Nothing to paint: give the backing store back instead of holding a page-sized bitmap.
+    if (strokesToDraw.length === 0 && !hasLiveStroke) {
+      if (canvas.width !== 0 || canvas.height !== 0) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      paintStateRef.current = null;
+      return;
+    }
+
+    const budget = getRenderBudget();
+    let dpr = Math.min(window.devicePixelRatio || 1, budget.maxDpr);
+    let region: Rect = { x: 0, y: 0, w: width, h: height };
+    let full =
+      width * height * dpr * dpr <= budget.fullPixels &&
+      width * dpr <= budget.maxDim &&
+      height * dpr <= budget.maxDim;
+
+    if (!full) {
+      const scroller = findScrollParent(container);
+      const prev = paintStateRef.current;
+      let reused = false;
+      // Keep the current tile while it still covers the screen (cheap incremental redraws)
+      if (prev && !prev.full && prev.width === width && prev.height === height) {
+        const need = visibleRegion(container, scroller, width, height, SAFETY_MARGIN);
+        if (!need || covers(prev.region, need)) {
+          region = prev.region;
+          dpr = prev.dpr;
+          reused = true;
+        }
+      }
+      if (!reused) {
+        const plan = planTile(container, scroller, width, height, dpr, budget);
+        if (!plan) {
+          // Page is nowhere near the screen yet; the scroll listener repaints it later.
+          if (canvas.width !== 0 || canvas.height !== 0) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+          paintStateRef.current = null;
+          return;
+        }
+        region = plan.region;
+        dpr = plan.dpr;
+        if (region.w >= width && region.h >= height) full = true;
+      }
+    } else {
+      dpr = Math.max(0.5, dpr);
+    }
+
+    const pixelW = Math.max(1, Math.ceil(region.w * dpr));
+    const pixelH = Math.max(1, Math.ceil(region.h * dpr));
+    // Only touch the bitmap size when it really changed: assigning width clears and reallocates it.
+    if (canvas.width !== pixelW || canvas.height !== pixelH) {
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+    }
+    canvas.style.left = `${region.x}px`;
+    canvas.style.top = `${region.y}px`;
+    canvas.style.width = `${region.w}px`;
+    canvas.style.height = `${region.h}px`;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pixelW, pixelH);
+    // Page css coordinates -> tile pixels
+    ctx.setTransform(dpr, 0, 0, dpr, -region.x * dpr, -region.y * dpr);
+
+    const scaleFactor = width / 800;
+    const selectedSet = new Set(pageSelectedStrokeIds);
 
     for (const stroke of strokesToDraw) {
       const isSelected = selectedSet.has(stroke.id);
@@ -768,7 +844,7 @@ export function DrawLayer({
       );
     }
 
-    if (currentPointsRef.current.length > 0) {
+    if (hasLiveStroke) {
       drawSmoothPath(
         ctx,
         currentPointsRef.current,
@@ -778,6 +854,8 @@ export function DrawLayer({
         Math.max(1.2, penWidth * scaleFactor)
       );
     }
+
+    paintStateRef.current = { region, dpr, full, width, height };
   }, [
     width,
     height,
@@ -788,6 +866,55 @@ export function DrawLayer({
     penColor,
     penWidth,
   ]);
+
+  // Keep the newest redraw reachable from the scroll listener below
+  const redrawRef = useRef(redrawAll);
+  redrawRef.current = redrawAll;
+  const hasStrokesRef = useRef(false);
+  hasStrokesRef.current = strokes.length > 0;
+
+  // On zoom, stretch the painted strokes to the new page size right away (before the sharp redraw)
+  useLayoutEffect(() => {
+    const canvas = paintRef.current;
+    const st = paintStateRef.current;
+    if (!canvas || !st || st.width <= 0 || st.width === width) return;
+    const ratio = width / st.width;
+    canvas.style.left = `${st.region.x * ratio}px`;
+    canvas.style.top = `${st.region.y * ratio}px`;
+    canvas.style.width = `${st.region.w * ratio}px`;
+    canvas.style.height = `${st.region.h * ratio}px`;
+  }, [width, height]);
+
+  // At high zoom the stroke canvas only covers the screen; follow the scroll position
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const scroller = findScrollParent(container);
+    const target: HTMLElement | Window = scroller ?? window;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      if (isLiveZooming(container)) return;
+      const st = paintStateRef.current;
+      if (!st) {
+        if (hasStrokesRef.current) redrawRef.current();
+        return;
+      }
+      if (st.full) return;
+      const need = visibleRegion(container, scroller, st.width, st.height, SAFETY_MARGIN);
+      if (need && !covers(st.region, need)) redrawRef.current();
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    target.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      target.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
 
   useEffect(() => {
     redrawAll();
@@ -1035,13 +1162,13 @@ export function DrawLayer({
   useEffect(() => {
     if (pasteRequestNonce > lastPasteNonceRef.current) {
       lastPasteNonceRef.current = pasteRequestNonce;
-      if (currentPage === pageNumber && totalCopiedCount > 0) {
+      if (isCurrentPage && totalCopiedCount > 0) {
         void handlePasteItems();
       }
     }
   }, [
     pasteRequestNonce,
-    currentPage,
+    isCurrentPage,
     pageNumber,
     totalCopiedCount,
     handlePasteItems,
@@ -1071,7 +1198,7 @@ export function DrawLayer({
       if (
         mod &&
         e.key.toLowerCase() === "v" &&
-        currentPage === pageNumber &&
+        isCurrentPage &&
         totalCopiedCount > 0
       ) {
         e.preventDefault();
@@ -1098,7 +1225,7 @@ export function DrawLayer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     totalSelectedCount,
-    currentPage,
+    isCurrentPage,
     pageNumber,
     totalCopiedCount,
     handleCopySelectedGroup,
@@ -1757,8 +1884,19 @@ export function DrawLayer({
       }}
     >
       {/* Drawing / Lasso / Eraser / Type Hit Canvas */}
+      {/* Strokes are painted here; it is sized to the visible part of the page only */}
+      <canvas
+        ref={paintRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute"
+        width={0}
+        height={0}
+        style={{ left: 0, top: 0 }}
+      />
       <canvas
         ref={canvasRef}
+        width={1}
+        height={1}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={finishCanvasStroke}
@@ -1973,7 +2111,7 @@ export function DrawLayer({
       )}
 
       {/* On-page Paste Pill on the active page whenever clipboard has items */}
-      {totalCopiedCount > 0 && currentPage === pageNumber && (
+      {totalCopiedCount > 0 && isCurrentPage && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           className="absolute right-3 top-3 z-30 flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium shadow-lg backdrop-blur-md"

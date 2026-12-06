@@ -78,3 +78,7 @@ export interface DrawingStroke {
   points: StrokePoint[];
   created_at: string;
 }
+
+/** Every `books` column except the heavy base64 cover image. */
+export const BOOK_LIST_COLUMNS =
+  "id,user_id,folder_id,title,drive_file_id,file_size,total_pages,last_page,created_at,last_opened_at";

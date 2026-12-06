@@ -5,6 +5,29 @@ const nextConfig: NextConfig = {
     // Keeps book cover thumbnails completely free without hitting Vercel image quotas
     unoptimized: true,
   },
+  poweredByHeader: false,
+  compress: true,
+  compiler: {
+    // Drop console.log noise from production bundles (warnings and errors stay)
+    removeConsole:
+      process.env.NODE_ENV === "production"
+        ? { exclude: ["error", "warn"] }
+        : false,
+  },
+  async headers() {
+    return [
+      {
+        // The URL carries the pdf.js version (?v=...), so this 1.2 MB file is safe to cache for a year
+        source: "/pdf.worker.min.mjs",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

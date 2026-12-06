@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import {
   Plus_Jakarta_Sans,
-  JetBrains_Mono,
   Source_Serif_4,
   Hind_Siliguri,
 } from "next/font/google";
@@ -20,18 +19,14 @@ const sourceSerif = Source_Serif_4({
   display: "swap",
 });
 
-// Bengali fallback so Bangla book titles render nicely
+// Bengali fallback so Bangla book titles render nicely. Not preloaded: the browser only
+// downloads it when a page actually contains Bengali characters.
 const bengali = Hind_Siliguri({
   subsets: ["bengali"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-bengali",
   display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains",
-  display: "swap",
+  preload: false,
 });
 
 const BOI_PORI_ICON = `data:image/svg+xml,${encodeURIComponent(
@@ -91,10 +86,19 @@ export default function RootLayout({
       lang="en"
       data-theme="light"
       suppressHydrationWarning
-      className={`${jakarta.variable} ${sourceSerif.variable} ${bengali.variable} ${jetbrainsMono.variable}`}
+      className={`${jakarta.variable} ${sourceSerif.variable} ${bengali.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        {/* Open connections to the services every screen talks to before the first request */}
+        {process.env.NEXT_PUBLIC_SUPABASE_URL && (
+          <link
+            rel="preconnect"
+            href={process.env.NEXT_PUBLIC_SUPABASE_URL}
+            crossOrigin=""
+          />
+        )}
+        <link rel="dns-prefetch" href="https://www.googleapis.com" />
       </head>
       <body className="min-h-dvh overflow-x-hidden antialiased selection:bg-[var(--accent-soft)]">
         <ThemeSync />

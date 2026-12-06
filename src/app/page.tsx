@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -20,7 +21,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { supabase, type Book, type Folder } from "@/lib/supabase";
+import {
+  BOOK_LIST_COLUMNS,
+  supabase,
+  type Book,
+  type Folder,
+} from "@/lib/supabase";
+import { getCachedCovers, pruneCovers, putCovers } from "@/lib/coverCache";
+import { useStableCallback } from "@/lib/useStableCallback";
 import {
   clearCachedDriveToken,
   deletePdfFromDrive,
@@ -31,10 +39,7 @@ import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { FolderCard } from "@/components/library/FolderCard";
 import { BookCard } from "@/components/library/BookCard";
 import { LibraryTickerBar } from "@/components/library/LibraryTickerBar";
-import {
-  UploadModal,
-  type FolderOption,
-} from "@/components/library/UploadModal";
+import type { FolderOption } from "@/components/library/UploadModal";
 import {
   MobileContinueReading,
   MobileFilterDrawer,
@@ -43,6 +48,12 @@ import {
   type SortMode,
   type StatusFilter,
 } from "@/components/mobile";
+
+// Only needed once the person opens the upload dialog
+const UploadModal = dynamic(
+  () => import("@/components/library/UploadModal").then((m) => m.UploadModal),
+  { ssr: false }
+);
 
 const FOLDER_COLORS = [
   "#1f7a5c",
@@ -141,21 +152,86 @@ export default function LibraryPage() {
   const [movingBook, setMovingBook] = useState<Book | null>(null);
   const [moveTargetFolderId, setMoveTargetFolderId] = useState<string>("");
 
+  // Covers are heavy base64 images, so books load without them first and the covers
+  // are filled in from a local cache and, for anything new, a follow-up request.
+  const hydrateCovers = useCallback(async (list: Book[]) => {
+    const ids = list.map((b) => b.id);
+    void pruneCovers(ids);
+
+    const cached = await getCachedCovers(ids);
+    if (cached.size > 0) {
+      setBooks((prev) =>
+        prev.map((b) =>
+          cached.has(b.id) && b.cover_data_url == null
+            ? { ...b, cover_data_url: cached.get(b.id) ?? null }
+            : b
+        )
+      );
+    }
+
+    const missing = ids.filter((id) => !cached.has(id));
+    const CHUNK = 8;
+    for (let i = 0; i < missing.length; i += CHUNK) {
+      const chunk = missing.slice(i, i + CHUNK);
+      const { data, error } = await supabase
+        .from("books")
+        .select("id,cover_data_url")
+        .in("id", chunk);
+      if (error || !data) continue;
+
+      const fetched = new Map<string, string | null>();
+      for (const id of chunk) fetched.set(id, null);
+      for (const row of data as Array<{
+        id: string;
+        cover_data_url: string | null;
+      }>) {
+        fetched.set(row.id, row.cover_data_url ?? null);
+      }
+      setBooks((prev) =>
+        prev.map((b) =>
+          fetched.has(b.id) ? { ...b, cover_data_url: fetched.get(b.id) ?? null } : b
+        )
+      );
+      void putCovers(
+        Array.from(fetched, ([id, dataUrl]) => ({ id, dataUrl }))
+      );
+    }
+  }, []);
+
   const loadLibrary = useCallback(async () => {
-    const [foldersRes, booksRes] = await Promise.all([
+    const booksQuery = supabase
+      .from("books")
+      .select(BOOK_LIST_COLUMNS)
+      .order("created_at", { ascending: false });
+
+    const [foldersRes, listRes] = await Promise.all([
       supabase.from("folders").select("*").order("name", { ascending: true }),
-      supabase
+      booksQuery,
+    ]);
+    if (foldersRes.error) throw foldersRes.error;
+
+    let loaded: Book[];
+    let coversIncluded = false;
+    if (listRes.error) {
+      // Unknown column set (older schema)? Fall back to the full row so the library still loads.
+      const full = await supabase
         .from("books")
         .select("*")
-        .order("created_at", { ascending: false }),
-    ]);
-
-    if (foldersRes.error) throw foldersRes.error;
-    if (booksRes.error) throw booksRes.error;
+        .order("created_at", { ascending: false });
+      if (full.error) throw full.error;
+      loaded = (full.data ?? []) as Book[];
+      coversIncluded = true;
+    } else {
+      loaded = ((listRes.data ?? []) as unknown as Book[]).map((b) => ({
+        ...b,
+        cover_data_url: null,
+      }));
+    }
 
     setFolders((foldersRes.data ?? []) as Folder[]);
-    setBooks((booksRes.data ?? []) as Book[]);
-  }, []);
+    setBooks(loaded);
+    if (!coversIncluded) void hydrateCovers(loaded);
+  }, [hydrateCovers]);
 
   useEffect(() => {
     let active = true;
@@ -615,6 +691,26 @@ export default function LibraryPage() {
       setBannerError(getErrorMessage(err, "Could not delete book."));
     }
   };
+
+  // Stable handler identities keep the memoized cards from re-rendering on every keystroke
+  const onRenameBook = useStableCallback((b: Book) => {
+    setRenamingBook(b);
+    setBookTitleInput(b.title);
+  });
+  const onMoveBook = useStableCallback((b: Book) => {
+    setMovingBook(b);
+    setMoveTargetFolderId(b.folder_id ?? "");
+  });
+  const onDeleteBook = useStableCallback((b: Book) => handleDeleteBook(b));
+  const onOpenFolder = useStableCallback((f: Folder) => {
+    setCurrentFolderId(f.id);
+    setScopeFilter("all");
+    setSearchQuery("");
+  });
+  const onEditFolder = useStableCallback((f: Folder) => openEditFolder(f));
+  const onDeleteFolder = useStableCallback((f: Folder) =>
+    handleDeleteFolder(f)
+  );
 
   if (loading) {
     return (
@@ -1550,13 +1646,9 @@ export default function LibraryPage() {
                           folderCounts.subCount.get(folder.id) ?? 0
                         }
                         bookCount={folderCounts.bookCount.get(folder.id) ?? 0}
-                        onOpen={(f) => {
-                          setCurrentFolderId(f.id);
-                          setScopeFilter("all");
-                          setSearchQuery("");
-                        }}
-                        onEdit={openEditFolder}
-                        onDelete={handleDeleteFolder}
+                        onOpen={onOpenFolder}
+                        onEdit={onEditFolder}
+                        onDelete={onDeleteFolder}
                       />
                     ))}
                   </div>
@@ -1579,15 +1671,9 @@ export default function LibraryPage() {
                           ? folderMap.get(book.folder_id)?.name ?? null
                           : null
                       }
-                      onRename={(b) => {
-                        setRenamingBook(b);
-                        setBookTitleInput(b.title);
-                      }}
-                      onMove={(b) => {
-                        setMovingBook(b);
-                        setMoveTargetFolderId(b.folder_id ?? "");
-                      }}
-                      onDelete={handleDeleteBook}
+                      onRename={onRenameBook}
+                      onMove={onMoveBook}
+                      onDelete={onDeleteBook}
                     />
                   ))}
                 </div>
@@ -1682,6 +1768,9 @@ export default function LibraryPage() {
           onClose={() => setUploadOpen(false)}
           onUploaded={(newBooks) => {
             setBooks((prev) => [...newBooks, ...prev]);
+            void putCovers(
+              newBooks.map((b) => ({ id: b.id, dataUrl: b.cover_data_url ?? null }))
+            );
           }}
           onReconnectDrive={handleReconnectDrive}
         />

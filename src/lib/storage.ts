@@ -347,8 +347,9 @@ export async function downloadPdfFromDrive(
     onProgress?.(100);
   }
 
-  await cachePdf(driveFileId, buffer);
-  // Return a copy so PDF.js worker transfer never detaches the cached buffer
+  // Save the offline copy in the background so opening the book never waits for IndexedDB.
+  // The caller gets its own copy, so the worker transfer can never detach the cached buffer.
+  void cachePdf(driveFileId, buffer);
   return buffer.slice(0);
 }
 
