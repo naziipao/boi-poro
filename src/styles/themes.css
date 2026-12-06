@@ -330,3 +330,49 @@ select:disabled {
     transform: none !important;
   }
 }
+/* ---------- Decorative page background: a quiet pattern of books and bookmarks ----------
+   Tinted with the theme's own accent colour at low strength, so every theme keeps its look.
+   Used on the library and login pages (not in the reader, which needs a clean stage). */
+.app-backdrop {
+  position: relative;
+  isolation: isolate;
+}
+.app-backdrop::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--accent);
+  opacity: var(--pattern-opacity, 0.06);
+  -webkit-mask-image: url("/pattern-books.svg");
+  mask-image: url("/pattern-books.svg");
+  -webkit-mask-size: 300px 300px;
+  mask-size: 300px 300px;
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+}
+/* A soft glow at the top and fading edges so the pattern never competes with content */
+.app-backdrop::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(70rem 26rem at 50% -8%, var(--accent-soft), transparent 70%),
+    radial-gradient(120% 90% at 50% 50%, transparent 55%, var(--bg-app) 130%);
+}
+[data-theme="dark"] .app-backdrop { --pattern-opacity: 0.085; }
+[data-theme="midnight"] .app-backdrop { --pattern-opacity: 0.08; }
+[data-theme="sepia"] .app-backdrop { --pattern-opacity: 0.075; }
+@media (max-width: 640px) {
+  .app-backdrop::before {
+    -webkit-mask-size: 240px 240px;
+    mask-size: 240px 240px;
+  }
+}
+@media print {
+  .app-backdrop::before,
+  .app-backdrop::after { display: none; }
+}

@@ -43,12 +43,10 @@ export default function LoginPage() {
 
   return (
     <main
-      className="flex min-h-screen items-center justify-center p-6"
+      className="app-backdrop flex min-h-screen items-center justify-center p-6"
       style={{
         backgroundColor: "var(--bg-app)",
         color: "var(--text-primary)",
-        backgroundImage:
-          "radial-gradient(60rem 30rem at 50% -10%, var(--accent-soft), transparent 70%)",
       }}
     >
       <div

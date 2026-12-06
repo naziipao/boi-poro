@@ -721,7 +721,7 @@ export default function LibraryPage() {
   if (loading) {
     return (
       <div
-        className="flex min-h-screen items-center justify-center"
+        className="app-backdrop flex min-h-screen items-center justify-center"
         style={{ backgroundColor: "var(--bg-app)" }}
       >
         <div className="flex items-center gap-3">
@@ -763,7 +763,7 @@ export default function LibraryPage() {
 
   return (
     <div
-      className="min-h-screen pb-20 transition-colors"
+      className="app-backdrop min-h-screen pb-20 transition-colors"
       style={{
         backgroundColor: "var(--bg-app)",
         color: "var(--text-primary)",
