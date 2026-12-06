@@ -6,6 +6,7 @@ import {
 } from "next/font/google";
 import "@/styles/themes.css";
 import { ThemeSync } from "@/components/ui/ThemeSwitcher";
+import { OfflineProvider } from "@/components/ui/OfflineProvider";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -102,6 +103,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-dvh overflow-x-hidden antialiased selection:bg-[var(--accent-soft)]">
         <ThemeSync />
+        <OfflineProvider />
         {children}
       </body>
     </html>

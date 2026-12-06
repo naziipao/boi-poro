@@ -373,8 +373,9 @@ export function PdfCanvas({
           offsetY: -region.y,
         });
         const renderParams = {
+          // No canvasContext on purpose: with only `canvas`, pdf.js can draw the page in a
+          // background thread and just paste the finished picture in.
           canvas: backCanvas,
-          canvasContext: ctx,
           viewport: tileViewport,
           transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
         } as unknown as Parameters<typeof page.render>[0];
@@ -435,7 +436,6 @@ export function PdfCanvas({
               if (bCtx) {
                 const bTask = page.render({
                   canvas: backdrop,
-                  canvasContext: bCtx,
                   viewport: bViewport,
                 } as unknown as Parameters<typeof page.render>[0]);
                 activeTask = bTask;

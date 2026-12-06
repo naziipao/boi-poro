@@ -48,6 +48,9 @@ import {
   type StrokePoint,
 } from "@/lib/supabase";
 import { DriveAuthError, downloadPdfFromDrive } from "@/lib/storage";
+import { getSessionOrStored } from "@/lib/offlineAuth";
+import { replayQueue } from "@/lib/offlineQueue";
+import { rememberOpenedBook } from "@/lib/offlineBooks";
 import { getPdfJs } from "@/lib/pdfHelper";
 import {
   MAX_ZOOM,
@@ -1089,6 +1092,8 @@ export default function ReaderPage() {
   // Catch-up fetch for tab resume / reconnect
   const refreshAnnotationsFromServer = useCallback(async () => {
     if (!bookId) return;
+    // Send edits made offline first, so the fresh copy below already contains them
+    await replayQueue();
     const [bmRes, hlRes, drawRes, textRes] = await Promise.all([
       supabase
         .from("bookmarks")
@@ -1166,9 +1171,7 @@ export default function ReaderPage() {
     let loadingTask: { destroy: () => Promise<void> } | null = null;
 
     async function initReader() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const session = await getSessionOrStored();
 
       if (!session) {
         router.replace("/login");
@@ -1296,6 +1299,8 @@ export default function ReaderPage() {
         setTotalPages(doc.numPages);
         setPdfDoc(doc);
         setStatusText("");
+        // Keep this reader page on the device too, so the book also opens with no connection
+        rememberOpenedBook(loadedBook.id);
 
         await supabase
           .from("books")

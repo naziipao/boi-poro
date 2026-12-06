@@ -301,6 +301,12 @@ export async function downloadPdfFromDrive(
     return cached;
   }
 
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error(
+      "This book isn't saved on this device. Connect to the internet to open it, or choose “Save for offline” on its card next time."
+    );
+  }
+
   const accessToken = await getValidDriveToken();
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`,

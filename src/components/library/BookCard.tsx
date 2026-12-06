@@ -4,12 +4,21 @@ import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
+  Check,
+  CloudDownload,
+  CloudOff,
   FolderInput,
+  LoaderCircle,
   MoreVertical,
   Pencil,
   Trash2,
 } from "lucide-react";
 import { getPdfJs } from "@/lib/pdfHelper";
+import {
+  removeBookOffline,
+  saveBookOffline,
+  useOfflineState,
+} from "@/lib/offlineBooks";
 import type { Book } from "@/lib/supabase";
 
 // Begin loading the PDF engine as soon as someone reaches for a book
@@ -39,7 +48,23 @@ function BookCardImpl({
   onDelete,
 }: BookCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const offline = useOfflineState();
+  const isSaved = offline.saved.has(book.drive_file_id);
+  const savingPct = offline.progress[book.drive_file_id];
+  const isSaving = savingPct !== undefined;
+  // Offline, only saved books can be opened
+  const unavailable = !offline.online && !isSaved;
+
+  const handleSaveOffline = () => {
+    setSaveError(false);
+    saveBookOffline(book).catch(() => {
+      setSaveError(true);
+      window.setTimeout(() => setSaveError(false), 4000);
+    });
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -74,6 +99,7 @@ function BookCardImpl({
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--border-subtle)",
+        opacity: unavailable ? 0.55 : 1,
       }}
     >
       {/* Cover Frame */}
@@ -128,6 +154,37 @@ function BookCardImpl({
         >
           {progressPercent > 0 ? `${progressPercent}% read` : `${totalPages} pages`}
         </span>
+
+        {/* Offline status */}
+        {(isSaved || isSaving || saveError || unavailable) && (
+          <span
+            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-sans text-[11px] font-semibold backdrop-blur-md"
+            style={{
+              backgroundColor: "rgba(18, 17, 15, 0.82)",
+              borderColor: "rgba(242, 238, 228, 0.16)",
+              color: saveError ? "#fca5a5" : "#f2eee4",
+            }}
+          >
+            {isSaving ? (
+              <>
+                <LoaderCircle className="h-3 w-3 animate-spin" />
+                {savingPct}%
+              </>
+            ) : saveError ? (
+              "Save failed"
+            ) : isSaved ? (
+              <>
+                <Check className="h-3 w-3" />
+                Offline
+              </>
+            ) : (
+              <>
+                <CloudOff className="h-3 w-3" />
+                Online only
+              </>
+            )}
+          </span>
+        )}
 
         {/* Bottom Reading Progress Bar */}
         {progressPercent > 0 && (
@@ -205,6 +262,25 @@ function BookCardImpl({
                 borderColor: "var(--border-subtle)",
               }}
             >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isSaving || (!isSaved && !offline.online)}
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (isSaved) void removeBookOffline(book);
+                  else handleSaveOffline();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-sans text-sm transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {isSaved ? (
+                  <CloudOff className="h-3.5 w-3.5" />
+                ) : (
+                  <CloudDownload className="h-3.5 w-3.5" />
+                )}
+                {isSaved ? "Remove offline copy" : "Save for offline"}
+              </button>
               <button
                 type="button"
                 role="menuitem"

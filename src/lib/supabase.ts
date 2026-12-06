@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { offlineFetch } from "./offlineQueue";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -9,6 +10,8 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     autoRefreshToken: true,
     detectSessionInUrl: true,
   },
+  // Remembers reads and queues annotation edits while there is no connection
+  global: { fetch: offlineFetch },
 });
 
 export interface Folder {
