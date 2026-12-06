@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, LogOut, Palette } from "lucide-react";
+import { LogOut, Palette } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
 import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 
 interface MobileTopNavProps {
@@ -73,15 +74,7 @@ export function MobileTopNav({
           onClick={onSelectArchive}
           className="boi-pori-logo flex min-w-0 items-center gap-2.5 text-left"
         >
-          <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-xs"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-contrast)",
-            }}
-          >
-            <BookOpen className="h-4 w-4" />
-          </div>
+          <Logo size={36} className="shrink-0 drop-shadow-sm" />
           <div className="min-w-0">
             <span className="block truncate font-serif text-lg font-semibold leading-none tracking-tight">
               Boi Pori

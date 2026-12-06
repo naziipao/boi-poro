@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, HardDrive, Loader2 } from "lucide-react";
+import { HardDrive, Loader2 } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
 import { supabase } from "@/lib/supabase";
 
 export default function LoginPage() {
@@ -59,15 +60,7 @@ export default function LoginPage() {
         }}
       >
         <div className="space-y-3 text-center">
-          <div
-            className="inline-flex h-14 w-14 items-center justify-center rounded-2xl shadow-md"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-contrast)",
-            }}
-          >
-            <BookOpen className="h-7 w-7" />
-          </div>
+          <Logo size={64} className="mx-auto drop-shadow-md" />
           <h1 className="font-serif text-3xl font-semibold tracking-tight">
             Boi Pori
           </h1>
