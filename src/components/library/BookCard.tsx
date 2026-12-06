@@ -48,7 +48,7 @@ function BookCardImpl({
   onDelete,
 }: BookCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const offline = useOfflineState();
@@ -59,10 +59,11 @@ function BookCardImpl({
   const unavailable = !offline.online && !isSaved;
 
   const handleSaveOffline = () => {
-    setSaveError(false);
-    saveBookOffline(book).catch(() => {
-      setSaveError(true);
-      window.setTimeout(() => setSaveError(false), 4000);
+    setSaveError(null);
+    saveBookOffline(book).catch((err) => {
+      console.error("Save for offline failed:", err);
+      setSaveError(err instanceof Error ? err.message : "Something went wrong.");
+      window.setTimeout(() => setSaveError(null), 9000);
     });
   };
 
@@ -159,6 +160,7 @@ function BookCardImpl({
         {(isSaved || isSaving || saveError || unavailable) && (
           <span
             className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-sans text-[11px] font-semibold backdrop-blur-md"
+            title={saveError ?? undefined}
             style={{
               backgroundColor: "rgba(18, 17, 15, 0.82)",
               borderColor: "rgba(242, 238, 228, 0.16)",
@@ -217,6 +219,11 @@ function BookCardImpl({
             {`${totalPages} ${totalPages === 1 ? "page" : "pages"}`}
             {book.file_size > 0 && ` · ${formatFileSize(book.file_size)}`}
           </p>
+          {saveError && (
+            <p className="mt-1 font-sans text-xs font-medium leading-snug text-red-500">
+              {saveError}
+            </p>
+          )}
           {folderLabel && (
             <p
               className="mt-1 truncate font-sans text-xs font-semibold "

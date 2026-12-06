@@ -293,7 +293,8 @@ export async function uploadPdfToDrive(
  */
 export async function downloadPdfFromDrive(
   driveFileId: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  options?: { mustSaveOffline?: boolean }
 ): Promise<ArrayBuffer> {
   const cached = await getCachedPdf(driveFileId);
   if (cached) {
@@ -355,7 +356,17 @@ export async function downloadPdfFromDrive(
 
   // Save the offline copy in the background so opening the book never waits for IndexedDB.
   // The caller gets its own copy, so the worker transfer can never detach the cached buffer.
-  void cachePdf(driveFileId, buffer);
+  if (options?.mustSaveOffline) {
+    // "Save for offline" waits for the write and reports it if the device has no room
+    const saved = await cachePdf(driveFileId, buffer);
+    if (!saved) {
+      throw new Error(
+        "Couldn't store this book on your device. The browser may be out of storage space."
+      );
+    }
+  } else {
+    void cachePdf(driveFileId, buffer);
+  }
   return buffer.slice(0);
 }
 
