@@ -328,13 +328,13 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("chapters")}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition-colors touch-manipulation"
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold shadow-none transition-colors touch-manipulation"
               style={{
                 backgroundColor:
                   activeTab === "chapters" ? "var(--bg-surface)" : "transparent",
                 color:
                   activeTab === "chapters"
-                    ? "var(--text-primary)"
+                    ? "var(--accent)"
                     : "var(--text-secondary)",
               }}
             >
@@ -345,7 +345,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("bookmarks")}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition-colors touch-manipulation"
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold shadow-none transition-colors touch-manipulation"
               style={{
                 backgroundColor:
                   activeTab === "bookmarks"
@@ -353,7 +353,7 @@ export function Sidebar({
                     : "transparent",
                 color:
                   activeTab === "bookmarks"
-                    ? "var(--text-primary)"
+                    ? "var(--accent)"
                     : "var(--text-secondary)",
               }}
             >
@@ -364,13 +364,13 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("notes")}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition-colors touch-manipulation"
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold shadow-none transition-colors touch-manipulation"
               style={{
                 backgroundColor:
                   activeTab === "notes" ? "var(--bg-surface)" : "transparent",
                 color:
                   activeTab === "notes"
-                    ? "var(--text-primary)"
+                    ? "var(--accent)"
                     : "var(--text-secondary)",
               }}
             >

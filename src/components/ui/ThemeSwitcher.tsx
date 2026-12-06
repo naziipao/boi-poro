@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sun, Moon, Eye, Sparkles } from "lucide-react";
 import { useReaderStore, type AppTheme } from "@/store/readerStore";
 
@@ -59,6 +59,93 @@ export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** Single-button theme picker with a small dropdown (saves space on phones) */
+export function ThemeMenu() {
+  const uiTheme = useReaderStore((s) => s.uiTheme);
+  const setUiTheme = useReaderStore((s) => s.setUiTheme);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Close the dropdown when tapping outside or pressing Escape
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const current = THEMES.find((t) => t.id === uiTheme) ?? THEMES[0];
+  const CurrentIcon = current.icon;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-label="Change color theme"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Color theme"
+        className="flex h-9 w-9 items-center justify-center rounded-xl border transition-colors touch-manipulation"
+        style={{
+          backgroundColor: open ? "var(--accent-soft)" : "var(--bg-elevated)",
+          borderColor: open ? "var(--accent)" : "var(--border-subtle)",
+          color: open ? "var(--accent)" : "var(--text-primary)",
+        }}
+      >
+        <CurrentIcon className="h-4 w-4" />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-50 mt-2 w-44 rounded-xl border p-1 shadow-xl"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          {THEMES.map(({ id, label, icon: Icon }) => {
+            const isActive = uiTheme === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isActive}
+                onClick={() => {
+                  setUiTheme(id);
+                  setOpen(false);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--bg-elevated)] touch-manipulation"
+                style={{
+                  color: isActive ? "var(--accent)" : "var(--text-primary)",
+                  fontWeight: isActive ? 600 : 400,
+                }}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="flex-1">{label}</span>
+                {isActive && <span className="text-xs">✓</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
