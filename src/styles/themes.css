@@ -376,3 +376,23 @@ select:disabled {
   .app-backdrop::before,
   .app-backdrop::after { display: none; }
 }
+
+/* Pull-to-refresh: moving highlight on the top line while the app reloads */
+.ptr-bar-busy {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  ) !important;
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: ptr-sweep 1s linear infinite;
+}
+@keyframes ptr-sweep {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ptr-bar-busy { animation: none; }
+}
