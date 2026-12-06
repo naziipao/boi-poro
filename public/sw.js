@@ -7,7 +7,15 @@
 const VERSION = "v1";
 const STATIC = "bp-static-" + VERSION;
 const PAGES = "bp-pages-" + VERSION;
-const SHELL = ["/manifest.json", "/pdf.worker.min.mjs", "/pdf.renderer.min.mjs"];
+const SHELL = [
+  "/manifest.json",
+  "/pdf.worker.min.mjs",
+  "/pdf.renderer.min.mjs",
+  "/icon.svg",
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+];
 const MAX_STATIC_ENTRIES = 500;
 
 self.addEventListener("install", (event) => {

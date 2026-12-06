@@ -40,6 +40,7 @@ import {
 import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { FolderCard } from "@/components/library/FolderCard";
 import { BookCard } from "@/components/library/BookCard";
+import { Logo } from "@/components/ui/Logo";
 import { LibraryTickerBar } from "@/components/library/LibraryTickerBar";
 import type { FolderOption } from "@/components/library/UploadModal";
 import {
@@ -811,15 +812,7 @@ export default function LibraryPage() {
             onClick={resetToRoot}
             className="boi-pori-logo flex items-center gap-3 text-left"
           >
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl shadow-xs"
-              style={{
-                backgroundColor: "var(--accent)",
-                color: "var(--accent-contrast)",
-              }}
-            >
-              <BookOpen className="h-4 w-4" />
-            </div>
+            <Logo size={36} className="shrink-0 drop-shadow-sm" />
             <div>
               <span className="block font-serif text-lg font-semibold leading-none tracking-tight">
                 Boi Pori
