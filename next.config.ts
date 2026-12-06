@@ -17,8 +17,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // The app-cache worker must always be re-checked so updates reach everyone
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
         // The URL carries the pdf.js version (?v=...), so this 1.2 MB file is safe to cache for a year
-        source: "/pdf.worker.min.mjs",
+        source: "/pdf.:file(worker|renderer).min.mjs",
         headers: [
           {
             key: "Cache-Control",

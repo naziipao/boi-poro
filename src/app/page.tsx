@@ -28,6 +28,8 @@ import {
   type Folder,
 } from "@/lib/supabase";
 import { getCachedCovers, pruneCovers, putCovers } from "@/lib/coverCache";
+import { getSessionOrStored } from "@/lib/offlineAuth";
+import { clearOfflineUserData } from "@/lib/offlineCache";
 import { useStableCallback } from "@/lib/useStableCallback";
 import {
   clearCachedDriveToken,
@@ -237,9 +239,7 @@ export default function LibraryPage() {
     let active = true;
 
     async function init() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const session = await getSessionOrStored();
 
       if (!session) {
         router.replace("/login");
@@ -251,7 +251,10 @@ export default function LibraryPage() {
       setUserEmail(session.user.email ?? "");
 
       try {
-        await syncDriveTokensFromSession(session);
+        // Offline there is nothing to sync; the library opens from the saved copy
+        if (navigator.onLine !== false) {
+          await syncDriveTokensFromSession(session);
+        }
         await loadLibrary();
       } catch (err) {
         if (active) {
@@ -517,6 +520,8 @@ export default function LibraryPage() {
   const handleSignOut = async () => {
     clearCachedDriveToken();
     await supabase.auth.signOut();
+    // Don't leave this account's book list and notes readable for the next person
+    await clearOfflineUserData();
     router.replace("/login");
   };
 

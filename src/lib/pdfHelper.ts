@@ -11,6 +11,10 @@ export async function getPdfJs() {
     pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
       // Versioned URL: the worker file can be cached forever and still updates with the library
       pdfjs.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${pdfjs.version}`;
+      // Draw pages in a background thread (OffscreenCanvas) so scrolling and zooming
+      // stay smooth. pdf.js quietly falls back to the old main-thread drawing if the
+      // browser can't do it.
+      pdfjs.GlobalWorkerOptions.rendererSrc = `/pdf.renderer.min.mjs?v=${pdfjs.version}`;
       return pdfjs;
     });
   }
