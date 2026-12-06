@@ -16,6 +16,8 @@ import {
   Bookmark as BookmarkIcon,
   BoxSelect,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ClipboardPaste,
   Eraser,
   Hand,
@@ -51,7 +53,7 @@ import {
   type ReaderTool,
   type TextAnnotation,
 } from "@/store/readerStore";
-import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
+import { ThemeMenu, ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { PdfCanvas } from "@/components/reader/PdfCanvas";
 import { TextLayer } from "@/components/reader/TextLayer";
 import { DrawLayer } from "@/components/reader/DrawLayer";
@@ -2448,7 +2450,7 @@ export default function ReaderPage() {
     >
       {/* Reader Top Bar (Always Pinned) */}
       <header
-        className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-2.5 py-2 sm:px-4"
+        className="relative z-30 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b px-2.5 py-2 sm:px-4"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
@@ -2456,7 +2458,7 @@ export default function ReaderPage() {
         }}
       >
         {/* Left: Back + Sidebar Toggle + Quick Bookmark + Title */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <div className="order-1 flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2 lg:flex-none">
           <Link
             href="/"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-opacity hover:opacity-80 touch-manipulation"
@@ -2520,8 +2522,8 @@ export default function ReaderPage() {
             </button>
           )}
 
-          <div className="min-w-0 max-w-[115px] sm:max-w-[200px]">
-            <h1 className="truncate text-xs font-semibold leading-tight sm:text-sm">
+          <div className="min-w-0 flex-1 md:max-w-[260px] lg:max-w-[220px] lg:flex-none">
+            <h1 className="truncate text-sm font-semibold leading-tight">
               {book?.title ?? "Loading..."}
             </h1>
             {pdfDoc && (
@@ -2534,6 +2536,16 @@ export default function ReaderPage() {
                 className="mt-0.5 flex items-center gap-1 text-xs"
                 style={{ color: "var(--text-secondary)" }}
               >
+                <button
+                  type="button"
+                  onClick={() => jumpToPage(Math.max(1, currentPage - 1))}
+                  disabled={currentPage <= 1}
+                  aria-label="Previous page"
+                  title="Previous page"
+                  className="hidden h-5 w-5 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-30 md:flex"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
                 <span className="hidden sm:inline">Page</span>
                 <input
                   type="number"
@@ -2541,7 +2553,7 @@ export default function ReaderPage() {
                   max={totalPages}
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-10 rounded border px-1 py-0.5 text-center text-xs font-medium outline-none sm:w-11"
+                  className="w-10 rounded-md border px-1 py-0.5 text-center text-xs font-semibold outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] sm:w-11"
                   style={{
                     backgroundColor: "var(--bg-elevated)",
                     borderColor: "var(--border-subtle)",
@@ -2549,15 +2561,25 @@ export default function ReaderPage() {
                   }}
                 />
                 <span>/ {totalPages}</span>
+                <button
+                  type="button"
+                  onClick={() => jumpToPage(Math.min(totalPages, currentPage + 1))}
+                  disabled={currentPage >= totalPages}
+                  aria-label="Next page"
+                  title="Next page"
+                  className="hidden h-5 w-5 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-30 md:flex"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
               </form>
             )}
           </div>
         </div>
 
         {/* Center: Annotation Tools + 3-Mode Eraser + Paste + Undo/Redo */}
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+        <div className="order-3 flex w-full flex-wrap items-center gap-1.5 lg:order-2 lg:w-auto lg:flex-1 lg:justify-center">
           <div
-            className="inline-flex items-center gap-0.5 rounded-xl border p-1 sm:gap-1"
+            className="inline-flex items-center gap-0.5 rounded-xl border p-1"
             style={{
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-subtle)",
@@ -2571,15 +2593,16 @@ export default function ReaderPage() {
                   type="button"
                   title={label}
                   onClick={() => setActiveTool(id)}
-                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-all touch-manipulation sm:px-2.5"
+                  aria-pressed={active}
+                  className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-all touch-manipulation hover:bg-[var(--bg-surface)] sm:px-2.5"
                   style={{
-                    backgroundColor: active ? "var(--bg-surface)" : "transparent",
-                    color: active ? "var(--accent)" : "var(--text-secondary)",
-                    boxShadow: active ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                    backgroundColor: active ? "var(--accent)" : undefined,
+                    color: active ? "var(--accent-contrast)" : "var(--text-secondary)",
+                    boxShadow: active ? "0 1px 3px rgba(0,0,0,0.18)" : "none",
                   }}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden md:inline">{label}</span>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {active && <span className="hidden lg:inline">{label}</span>}
                 </button>
               );
             })}
@@ -2597,32 +2620,31 @@ export default function ReaderPage() {
                     setEraserMenuOpen(true);
                   }
                 }}
-                className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-all touch-manipulation sm:px-2.5"
+                aria-pressed={activeTool === "eraser"}
+                className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-all touch-manipulation hover:bg-[var(--bg-surface)] sm:px-2.5"
                 style={{
                   backgroundColor:
-                    activeTool === "eraser"
-                      ? "var(--bg-surface)"
-                      : "transparent",
+                    activeTool === "eraser" ? "#dc2626" : undefined,
                   color:
-                    activeTool === "eraser"
-                      ? "#ef4444"
-                      : "var(--text-secondary)",
+                    activeTool === "eraser" ? "#ffffff" : "var(--text-secondary)",
                   boxShadow:
                     activeTool === "eraser"
-                      ? "0 1px 2px rgba(0,0,0,0.08)"
+                      ? "0 1px 3px rgba(0,0,0,0.18)"
                       : "none",
                 }}
               >
-                <Eraser className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden md:inline">
-                  Eraser ({activeEraserLabel})
-                </span>
+                <Eraser className="h-4 w-4 shrink-0" />
+                {activeTool === "eraser" && (
+                  <span className="hidden lg:inline">
+                    Eraser · {activeEraserLabel}
+                  </span>
+                )}
                 <ChevronDown className="h-3 w-3 opacity-75" />
               </button>
 
               {eraserMenuOpen && (
                 <div
-                  className="absolute right-0 top-full z-50 mt-2 w-60 rounded-xl border p-2 shadow-2xl backdrop-blur-md"
+                  className="absolute left-0 top-full z-50 mt-2 w-64 rounded-xl border p-2 shadow-2xl sm:left-auto sm:right-0"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-subtle)",
@@ -2863,10 +2885,10 @@ export default function ReaderPage() {
         </div>
 
         {/* Right: Realtime Status + Desktop Zoom + Theme Switcher */}
-        <div className="flex items-center gap-1.5">
+        <div className="order-2 flex shrink-0 items-center gap-1.5 lg:order-3">
           {book && (
             <div
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium"
+              className="hidden xl:inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium"
               style={{
                 backgroundColor: "var(--bg-elevated)",
                 borderColor: "var(--border-subtle)",
@@ -2900,7 +2922,7 @@ export default function ReaderPage() {
           )}
 
           <div
-            className="hidden sm:inline-flex items-center gap-1 rounded-xl border px-1.5 py-1 text-xs"
+            className="hidden md:inline-flex h-9 items-center gap-1 rounded-xl border px-1.5 text-xs"
             style={{
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-subtle)",
@@ -2935,8 +2957,30 @@ export default function ReaderPage() {
             </button>
           </div>
 
-          <ThemeSwitcher compact />
+          {/* Full 4-button switcher on wide screens, compact dropdown otherwise */}
+          <div className="hidden xl:block">
+            <ThemeSwitcher compact />
+          </div>
+          <div className="xl:hidden">
+            <ThemeMenu />
+          </div>
         </div>
+
+        {/* Thin reading-progress line along the bottom edge of the top bar */}
+        {pdfDoc && totalPages > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-[-1px] h-[2px]"
+          >
+            <div
+              className="h-full transition-all duration-300"
+              style={{
+                width: `${Math.min(100, (currentPage / totalPages) * 100)}%`,
+                backgroundColor: "var(--accent)",
+              }}
+            />
+          </div>
+        )}
       </header>
 
       {/* Main Content Area: Sidebar + PDF Viewport */}
@@ -2978,10 +3022,15 @@ export default function ReaderPage() {
         >
           {statusText && !error && (
             <div className="flex h-full flex-col items-center justify-center gap-3">
-              <Loader2
-                className="h-7 w-7 animate-spin"
-                style={{ color: "var(--accent)" }}
-              />
+              <div
+                className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                style={{ backgroundColor: "var(--accent-soft)" }}
+              >
+                <Loader2
+                  className="h-6 w-6 animate-spin"
+                  style={{ color: "var(--accent)" }}
+                />
+              </div>
               <p
                 className="text-sm font-medium"
                 style={{ color: "var(--text-secondary)" }}
