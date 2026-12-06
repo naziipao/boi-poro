@@ -2113,7 +2113,7 @@ export function DrawLayer({
             {/* Group Count Badge */}
             {totalSelectedCount > 1 && (
               <span
-                className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                className="rounded-full px-1.5 py-0.5 text-xs font-semibold"
                 style={{
                   backgroundColor: "var(--bg-elevated)",
                   color: "var(--accent)",
@@ -2161,7 +2161,7 @@ export function DrawLayer({
                         type="button"
                         onClick={() => void handleResizeSelectedTexts(-2)}
                         title="Decrease text size"
-                        className="rounded-full px-1.5 py-0.5 text-[11px] font-semibold hover:opacity-80"
+                        className="rounded-full px-1.5 py-0.5 text-xs font-semibold hover:opacity-80"
                         style={{
                           backgroundColor: "var(--bg-elevated)",
                           color: "var(--text-primary)",
@@ -2173,7 +2173,7 @@ export function DrawLayer({
                         type="button"
                         onClick={() => void handleResizeSelectedTexts(2)}
                         title="Increase text size"
-                        className="rounded-full px-1.5 py-0.5 text-[11px] font-semibold hover:opacity-80"
+                        className="rounded-full px-1.5 py-0.5 text-xs font-semibold hover:opacity-80"
                         style={{
                           backgroundColor: "var(--bg-elevated)",
                           color: "var(--text-primary)",
@@ -2203,7 +2203,7 @@ export function DrawLayer({
                       });
                     }}
                     title="Edit text"
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium hover:opacity-80"
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium hover:opacity-80"
                     style={{
                       backgroundColor: "var(--bg-elevated)",
                       color: "var(--text-primary)",
@@ -2224,7 +2224,7 @@ export function DrawLayer({
                   type="button"
                   onClick={() => setMultiSelectMode((prev) => !prev)}
                   title="Multi-select: tap other ink or text items to add/remove from group (or Shift+Click)"
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors"
                   style={{
                     backgroundColor: multiSelectMode
                       ? "var(--accent)"
@@ -2243,7 +2243,7 @@ export function DrawLayer({
               type="button"
               onClick={handleCopySelectedGroup}
               title="Copy selected items to clipboard (paste on any page)"
-              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors hover:opacity-80"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors hover:opacity-80"
               style={{
                 backgroundColor: "var(--bg-elevated)",
                 color: "var(--text-primary)",
@@ -2268,7 +2268,7 @@ export function DrawLayer({
                   ? `Delete ${totalSelectedCount} selected items`
                   : "Delete selected item"
               }
-              className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-red-700"
+              className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-1 text-xs font-semibold text-white transition-colors hover:bg-red-700"
             >
               <Trash2 className="h-3 w-3" />
               {isPopupExpanded && totalSelectedCount > 1 && (

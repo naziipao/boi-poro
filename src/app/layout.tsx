@@ -1,28 +1,41 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono, Literata } from "next/font/google";
+import {
+  Plus_Jakarta_Sans,
+  JetBrains_Mono,
+  Source_Serif_4,
+  Hind_Siliguri,
+} from "next/font/google";
 import "@/styles/themes.css";
 import { ThemeSync } from "@/components/ui/ThemeSwitcher";
 
-const inter = Inter({
+const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-jakarta",
   display: "swap",
 });
 
-const literata = Literata({
+const sourceSerif = Source_Serif_4({
   subsets: ["latin"],
-  variable: "--font-serif",
+  variable: "--font-source-serif",
+  display: "swap",
+});
+
+// Bengali fallback so Bangla book titles render nicely
+const bengali = Hind_Siliguri({
+  subsets: ["bengali"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-bengali",
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  variable: "--font-mono",
+  variable: "--font-jetbrains",
   display: "swap",
 });
 
 const BOI_PORI_ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#d9822b"/><g transform="translate(14,14) scale(1.5)" fill="none" stroke="#12110f" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></g></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#1f7a5c"/><g transform="translate(14,14) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></g></svg>'
 )}`;
 
 export const metadata: Metadata = {
@@ -49,8 +62,8 @@ export const viewport: Viewport = {
   userScalable: false,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f3ee" },
-    { media: "(prefers-color-scheme: dark)", color: "#12110f" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f5f1" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1311" },
   ],
 };
 
@@ -78,12 +91,12 @@ export default function RootLayout({
       lang="en"
       data-theme="light"
       suppressHydrationWarning
-      className={`${inter.variable} ${literata.variable} ${jetbrainsMono.variable}`}
+      className={`${jakarta.variable} ${sourceSerif.variable} ${bengali.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="min-h-dvh overflow-x-hidden antialiased selection:bg-amber-500/25">
+      <body className="min-h-dvh overflow-x-hidden antialiased selection:bg-[var(--accent-soft)]">
         <ThemeSync />
         {children}
       </body>

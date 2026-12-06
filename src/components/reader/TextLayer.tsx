@@ -426,7 +426,7 @@ export function TextLayer({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleConfirmPendingHighlight}
-          className="absolute z-20 -translate-x-1/2 -translate-y-full inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 cursor-pointer touch-manipulation"
+          className="absolute z-20 -translate-x-1/2 -translate-y-full inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] shadow-lg transition-transform hover:scale-105 cursor-pointer touch-manipulation"
           style={{
             left: `${pendingSelection.popupX * 100}%`,
             top: `${pendingSelection.popupY * 100}%`,

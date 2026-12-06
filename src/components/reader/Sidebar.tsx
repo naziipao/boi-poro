@@ -328,7 +328,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("chapters")}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors touch-manipulation"
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition-colors touch-manipulation"
               style={{
                 backgroundColor:
                   activeTab === "chapters" ? "var(--bg-surface)" : "transparent",
@@ -345,7 +345,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("bookmarks")}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors touch-manipulation"
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition-colors touch-manipulation"
               style={{
                 backgroundColor:
                   activeTab === "bookmarks"
@@ -364,7 +364,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("notes")}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors touch-manipulation"
+              className="flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition-colors touch-manipulation"
               style={{
                 backgroundColor:
                   activeTab === "notes" ? "var(--bg-surface)" : "transparent",
@@ -465,7 +465,7 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => setActiveTab("bookmarks")}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white touch-manipulation"
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[var(--accent-contrast)] touch-manipulation"
                     style={{ backgroundColor: "var(--accent)" }}
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -495,7 +495,7 @@ export function Sidebar({
                 </span>
                 {currentPageBookmarked && (
                   <span
-                    className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    className="rounded-full px-2 py-0.5 text-xs font-medium"
                     style={{
                       backgroundColor: "var(--accent-soft)",
                       color: "var(--accent)",
@@ -522,7 +522,7 @@ export function Sidebar({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold text-white touch-manipulation disabled:opacity-50"
+                  className="flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold text-[var(--accent-contrast)] touch-manipulation disabled:opacity-50"
                   style={{ backgroundColor: "var(--accent)" }}
                 >
                   {saving ? (
@@ -717,7 +717,7 @@ export function Sidebar({
                         {item.text}
                       </p>
                       <span
-                        className="mt-1 block text-[10px] font-semibold"
+                        className="mt-1 block text-xs font-semibold"
                         style={{ color: "var(--text-secondary)" }}
                       >
                         Page {item.pageNumber}

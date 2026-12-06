@@ -4,7 +4,7 @@
   "description": "Cross-device PDF book library and distraction-free reader.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#121418",
-  "theme_color": "#4f46e5",
+  "background_color": "#f6f5f1",
+  "theme_color": "#1f7a5c",
   "orientation": "any"
 }

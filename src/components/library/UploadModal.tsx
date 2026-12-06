@@ -274,7 +274,7 @@ export function UploadModal({
                       {file.name}
                     </p>
                     <p
-                      className="text-[11px]"
+                      className="text-xs"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {(file.size / (1024 * 1024)).toFixed(2)} MB
@@ -401,7 +401,7 @@ export function UploadModal({
             type="button"
             disabled={files.length === 0 || uploading}
             onClick={handleUpload}
-            className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-opacity disabled:opacity-45"
+            className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-[var(--accent-contrast)] transition-opacity disabled:opacity-45"
             style={{ backgroundColor: "var(--accent)" }}
           >
             {uploading ? (
