@@ -9,7 +9,8 @@ export async function getPdfJs() {
 
   if (!pdfjsPromise) {
     pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+      // Versioned URL: the worker file can be cached forever and still updates with the library
+      pdfjs.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${pdfjs.version}`;
       return pdfjs;
     });
   }

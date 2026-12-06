@@ -213,19 +213,43 @@ export function TextLayer({
     };
   }, [pdfDoc, pageNumber]);
 
-  // Synchronously scale cached spans during zoom (zero stutter)
-  const scaledSpans = useMemo(() => {
-    const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-    return baseSpans.map((span) => ({
-      key: span.key,
-      str: span.str,
-      left: span.left1x * safeScale,
-      top: span.top1x * safeScale,
-      fontSize: span.fontSize1x * safeScale,
-      scaleX: span.scaleX,
-      angle: span.angle,
-    }));
-  }, [baseSpans, scale]);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  // The text is laid out once at 1x and the whole layer is scaled with one CSS transform,
+  // so a zoom change is a single style update instead of re-rendering every span.
+  const spanNodes = useMemo(
+    () =>
+      baseSpans.map((span) => {
+        const isMatch =
+          normalizedSearch.length > 0 &&
+          span.str.toLowerCase().includes(normalizedSearch);
+        return (
+          <span
+            key={span.key}
+            style={{
+              position: "absolute",
+              left: span.left1x,
+              top: span.top1x,
+              fontSize: span.fontSize1x,
+              lineHeight: 1,
+              fontFamily: "sans-serif",
+              whiteSpace: "pre",
+              color: "transparent",
+              transformOrigin: "0 0",
+              transform: `rotate(${span.angle}rad) scaleX(${span.scaleX})`,
+              backgroundColor: isMatch
+                ? "rgba(56, 189, 248, 0.38)"
+                : "transparent",
+              borderRadius: isMatch ? "2px" : undefined,
+            }}
+          >
+            {span.str}
+          </span>
+        );
+      }),
+    [baseSpans, normalizedSearch]
+  );
+  const layerScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
 
   const handleInteractionEnd = useCallback(
     async (clientX?: number, clientY?: number) => {
@@ -336,7 +360,6 @@ export function TextLayer({
     ? highlights.find((h) => h.id === selectedHighlightId) ?? null
     : null;
 
-  const normalizedSearch = searchQuery.trim().toLowerCase();
   const isDarkSurface =
     effectivePdfTheme === "dark" || effectivePdfTheme === "midnight";
   const interactive =
@@ -389,36 +412,18 @@ export function TextLayer({
         })}
       </div>
 
-      {/* Selectable Invisible PDF Text Spans */}
-      {scaledSpans.map((span) => {
-        const isMatch =
-          normalizedSearch.length > 0 &&
-          span.str.toLowerCase().includes(normalizedSearch);
-
-        return (
-          <span
-            key={span.key}
-            style={{
-              position: "absolute",
-              left: `${span.left}px`,
-              top: `${span.top}px`,
-              fontSize: `${span.fontSize}px`,
-              lineHeight: 1,
-              fontFamily: "sans-serif",
-              whiteSpace: "pre",
-              color: "transparent",
-              transformOrigin: "0 0",
-              transform: `rotate(${span.angle}rad) scaleX(${span.scaleX})`,
-              backgroundColor: isMatch
-                ? "rgba(56, 189, 248, 0.38)"
-                : "transparent",
-              borderRadius: isMatch ? "2px" : undefined,
-            }}
-          >
-            {span.str}
-          </span>
-        );
-      })}
+      {/* Selectable Invisible PDF Text Spans (laid out at 1x, scaled as one unit) */}
+      <div
+        className="absolute left-0 top-0"
+        style={{
+          width: 0,
+          height: 0,
+          transformOrigin: "0 0",
+          transform: `scale(${layerScale})`,
+        }}
+      >
+        {spanNodes}
+      </div>
 
       {/* Floating 1-Tap Highlight Popover in Select Mode */}
       {pendingSelection && activeTool === "select" && (

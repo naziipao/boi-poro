@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -9,7 +9,13 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { getPdfJs } from "@/lib/pdfHelper";
 import type { Book } from "@/lib/supabase";
+
+// Begin loading the PDF engine as soon as someone reaches for a book
+const warmPdfEngine = () => {
+  void getPdfJs().catch(() => {});
+};
 
 interface BookCardProps {
   book: Book;
@@ -25,7 +31,7 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function BookCard({
+function BookCardImpl({
   book,
   folderLabel,
   onRename,
@@ -73,6 +79,8 @@ export function BookCard({
       {/* Cover Frame */}
       <Link
         href={`/read/${book.id}`}
+        onPointerEnter={warmPdfEngine}
+        onTouchStart={warmPdfEngine}
         className="relative block aspect-[3/4] w-full overflow-hidden rounded-t-2xl border-b"
         style={{
           backgroundColor: "var(--bg-elevated)",
@@ -85,6 +93,7 @@ export function BookCard({
             src={book.cover_data_url}
             alt={book.title}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (
@@ -241,3 +250,5 @@ export function BookCard({
     </div>
   );
 }
+
+export const BookCard = memo(BookCardImpl);

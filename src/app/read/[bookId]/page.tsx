@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -37,6 +38,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  BOOK_LIST_COLUMNS,
   supabase,
   type Book,
   type Bookmark,
@@ -277,7 +279,62 @@ interface PageShellProps {
   registerElement: (page: number, el: HTMLDivElement | null) => void;
 }
 
-function ReaderPageShell({
+function groupByPageStable<T extends { page_number: number }>(
+  items: T[],
+  previous: Map<number, T[]>
+): Map<number, T[]> {
+  const next = new Map<number, T[]>();
+  for (const item of items) {
+    const list = next.get(item.page_number);
+    if (list) list.push(item);
+    else next.set(item.page_number, [item]);
+  }
+  for (const [page, list] of next) {
+    const old = previous.get(page);
+    if (
+      old &&
+      old.length === list.length &&
+      old.every((value, index) => value === list[index])
+    ) {
+      next.set(page, old);
+    }
+  }
+  return next;
+}
+
+// One observer shared by every page shell: far cheaper than one per page in long books
+type PageIntersectionHandler = (entry: IntersectionObserverEntry) => void;
+const pageIntersectionHandlers = new WeakMap<Element, PageIntersectionHandler>();
+let sharedPageObserver: IntersectionObserver | null = null;
+
+function observePage(el: Element, handler: PageIntersectionHandler) {
+  if (!sharedPageObserver) {
+    sharedPageObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          pageIntersectionHandlers.get(entry.target)?.(entry);
+        }
+      },
+      {
+        rootMargin: "450px 0px 450px 0px",
+        threshold: [0, 0.45],
+      }
+    );
+  }
+  pageIntersectionHandlers.set(el, handler);
+  sharedPageObserver.observe(el);
+  return () => {
+    pageIntersectionHandlers.delete(el);
+    sharedPageObserver?.unobserve(el);
+  };
+}
+
+// Stable empty lists so pages without annotations never look "changed"
+const NO_HIGHLIGHTS: Highlight[] = [];
+const NO_STROKES: DrawingStroke[] = [];
+const NO_TEXTS: TextAnnotation[] = [];
+
+function ReaderPageShellImpl({
   pdfDoc,
   pageNumber,
   scale,
@@ -315,24 +372,14 @@ function ReaderPageShell({
     registerElement(pageNumber, el);
     if (!el) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          onVisibilityChange(pageNumber, entry.isIntersecting);
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
-            onBecomeCurrent(pageNumber);
-          }
-        }
-      },
-      {
-        rootMargin: "450px 0px 450px 0px",
-        threshold: [0, 0.45],
+    const stopObserving = observePage(el, (entry) => {
+      onVisibilityChange(pageNumber, entry.isIntersecting);
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
+        onBecomeCurrent(pageNumber);
       }
-    );
-
-    observer.observe(el);
+    });
     return () => {
-      observer.disconnect();
+      stopObserving();
       registerElement(pageNumber, null);
     };
   }, [pageNumber, onBecomeCurrent, onVisibilityChange, registerElement]);
@@ -409,6 +456,8 @@ function ReaderPageShell({
     </div>
   );
 }
+
+const ReaderPageShell = memo(ReaderPageShellImpl);
 
 export default function ReaderPage() {
   const params = useParams<{ bookId: string }>();
@@ -644,6 +693,7 @@ export default function ReaderPage() {
       stage.style.transform = "";
       stage.style.transformOrigin = "";
       stage.style.willChange = "";
+      delete stage.dataset.liveZoom;
       live.clearOnLayout = false;
     }
 
@@ -763,6 +813,7 @@ export default function ReaderPage() {
         cRect.top + py - sRect.top
       }px`;
       stage.style.willChange = "transform";
+      stage.dataset.liveZoom = "true";
     },
     [captureAnchor]
   );
@@ -807,6 +858,7 @@ export default function ReaderPage() {
           stage.style.transform = "";
           stage.style.transformOrigin = "";
           stage.style.willChange = "";
+          delete stage.dataset.liveZoom;
         }
         setZoomLabels(base);
         return;
@@ -836,6 +888,7 @@ export default function ReaderPage() {
           st.style.transform = "";
           st.style.transformOrigin = "";
           st.style.willChange = "";
+          delete st.dataset.liveZoom;
           l.clearOnLayout = false;
         }
       }, 400);
@@ -1124,10 +1177,18 @@ export default function ReaderPage() {
       if (cancelled) return;
       setUserId(session.user.id);
 
+      // Start loading the PDF engine now so it is ready when the file arrives
+      void getPdfJs().catch(() => {});
+
       try {
         setStatusText("Fetching book details...");
         const [bookRes, bmRes, hlRes, drawRes, textRes] = await Promise.all([
-          supabase.from("books").select("*").eq("id", bookId).single(),
+          // The cover image is not needed in the reader, so it is not downloaded
+          supabase
+            .from("books")
+            .select(BOOK_LIST_COLUMNS)
+            .eq("id", bookId)
+            .single(),
           supabase
             .from("bookmarks")
             .select("*")
@@ -1150,11 +1211,21 @@ export default function ReaderPage() {
             .order("created_at", { ascending: true }),
         ]);
 
-        if (bookRes.error || !bookRes.data) {
+        let bookRow = bookRes.data as unknown as Book | null;
+        if (bookRes.error || !bookRow) {
+          // Retry with the full row in case the column list does not match this database
+          const retry = await supabase
+            .from("books")
+            .select("*")
+            .eq("id", bookId)
+            .single();
+          bookRow = retry.error ? null : (retry.data as Book | null);
+        }
+        if (!bookRow) {
           throw new Error("Book not found in your library.");
         }
 
-        const loadedBook = bookRes.data as Book;
+        const loadedBook = bookRow;
         if (cancelled) return;
 
         setBook(loadedBook);
@@ -1199,7 +1270,8 @@ export default function ReaderPage() {
 
         const pdfjs = await getPdfJs();
         const task = pdfjs.getDocument({
-          data: new Uint8Array(buffer.slice(0)),
+          // `buffer` is already a private copy, so it can be handed to the worker as is
+          data: new Uint8Array(buffer),
         });
         loadingTask = task;
 
@@ -1612,6 +1684,7 @@ export default function ReaderPage() {
       stage.style.transform = "";
       stage.style.transformOrigin = "";
       stage.style.willChange = "";
+      delete stage.dataset.liveZoom;
     }
     const containerWidth = scrollContainerRef.current?.clientWidth ?? 800;
     const fit = Math.max(MIN_ZOOM, (containerWidth - 24) / basePageSize.width);
@@ -2481,34 +2554,31 @@ export default function ReaderPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleUndo, handleRedo]);
 
+  // Group annotations per page, reusing the previous array for pages whose content did not change
+  // so memoized page components are not re-rendered by edits on other pages.
+  const prevHighlightsByPageRef = useRef(new Map<number, Highlight[]>());
+  const prevStrokesByPageRef = useRef(new Map<number, DrawingStroke[]>());
+  const prevTextsByPageRef = useRef(new Map<number, TextAnnotation[]>());
+
   const highlightsByPage = useMemo(() => {
-    const map = new Map<number, Highlight[]>();
-    for (const h of highlights) {
-      const list = map.get(h.page_number) ?? [];
-      list.push(h);
-      map.set(h.page_number, list);
-    }
-    return map;
+    const next = groupByPageStable(highlights, prevHighlightsByPageRef.current);
+    prevHighlightsByPageRef.current = next;
+    return next;
   }, [highlights]);
 
   const strokesByPage = useMemo(() => {
-    const map = new Map<number, DrawingStroke[]>();
-    for (const s of strokes) {
-      const list = map.get(s.page_number) ?? [];
-      list.push(s);
-      map.set(s.page_number, list);
-    }
-    return map;
+    const next = groupByPageStable(strokes, prevStrokesByPageRef.current);
+    prevStrokesByPageRef.current = next;
+    return next;
   }, [strokes]);
 
   const textsByPage = useMemo(() => {
-    const map = new Map<number, TextAnnotation[]>();
-    for (const t of textAnnotations) {
-      const list = map.get(t.page_number) ?? [];
-      list.push(t);
-      map.set(t.page_number, list);
-    }
-    return map;
+    const next = groupByPageStable(
+      textAnnotations,
+      prevTextsByPageRef.current
+    );
+    prevTextsByPageRef.current = next;
+    return next;
   }, [textAnnotations]);
 
   const registerElement = useCallback(
@@ -3178,6 +3248,7 @@ export default function ReaderPage() {
 
         <div
           ref={scrollContainerRef}
+          data-reader-scroll
           onPointerDown={handleStagePointerDown}
           onMouseDown={handleStageMouseDown}
           onMouseMove={handleStageMouseMove}
@@ -3262,9 +3333,9 @@ export default function ReaderPage() {
                   highlightColor={highlightColor}
                   penColor={penColor}
                   penWidth={penWidth}
-                  highlights={highlightsByPage.get(pageNum) ?? []}
-                  strokes={strokesByPage.get(pageNum) ?? []}
-                  textAnnotations={textsByPage.get(pageNum) ?? []}
+                  highlights={highlightsByPage.get(pageNum) ?? NO_HIGHLIGHTS}
+                  strokes={strokesByPage.get(pageNum) ?? NO_STROKES}
+                  textAnnotations={textsByPage.get(pageNum) ?? NO_TEXTS}
                   selectedStrokeId={selectedStrokeId}
                   isVisible={visiblePages.has(pageNum)}
                   touchGestureLocked={activeTool === "hand" || isPinching}

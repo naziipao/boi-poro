@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Folder as FolderIcon, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import type { Folder } from "@/lib/supabase";
 
@@ -14,7 +14,7 @@ interface FolderCardProps {
   onDelete: (folder: Folder) => void;
 }
 
-export function FolderCard({
+function FolderCardImpl({
   folder,
   subfolderCount,
   bookCount,
@@ -164,3 +164,5 @@ export function FolderCard({
     </div>
   );
 }
+
+export const FolderCard = memo(FolderCardImpl);
