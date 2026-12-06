@@ -64,7 +64,7 @@ export function BookCard({
 
   return (
     <div
-      className="group relative flex flex-col overflow-visible rounded-sm border transition-colors"
+      className="group relative flex flex-col overflow-visible card-lift rounded-2xl border"
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--border-subtle)",
@@ -73,7 +73,7 @@ export function BookCard({
       {/* Cover Frame */}
       <Link
         href={`/read/${book.id}`}
-        className="relative block aspect-[3/4] w-full overflow-hidden border-b"
+        className="relative block aspect-[3/4] w-full overflow-hidden rounded-t-2xl border-b"
         style={{
           backgroundColor: "var(--bg-elevated)",
           borderColor: "var(--border-subtle)",
@@ -110,19 +110,19 @@ export function BookCard({
 
         {/* Top-left Monospace Stamp */}
         <span
-          className="absolute left-2 top-2 rounded-xs border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider backdrop-blur-md"
+          className="absolute left-2 top-2 rounded-full border px-2 py-0.5 font-sans text-[11px] font-semibold backdrop-blur-md"
           style={{
             backgroundColor: "rgba(18, 17, 15, 0.82)",
             borderColor: "rgba(242, 238, 228, 0.16)",
             color: "#f2eee4",
           }}
         >
-          {progressPercent > 0 ? `${progressPercent}% READ` : `${totalPages} PP`}
+          {progressPercent > 0 ? `${progressPercent}% read` : `${totalPages} pages`}
         </span>
 
         {/* Bottom Reading Progress Bar */}
         {progressPercent > 0 && (
-          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40">
+          <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/30">
             <div
               className="h-full transition-all"
               style={{
@@ -138,25 +138,25 @@ export function BookCard({
       <div className="flex items-start justify-between gap-2 p-3">
         <Link href={`/read/${book.id}`} className="min-w-0 flex-1">
           <h3
-            className="line-clamp-2 font-serif text-[15px] font-bold leading-snug tracking-tight transition-colors group-hover:opacity-90"
+            className="line-clamp-2 font-serif text-[15px] font-semibold leading-snug transition-colors group-hover:opacity-90"
             style={{ color: "var(--text-primary)" }}
             title={book.title}
           >
             {book.title}
           </h3>
           <p
-            className="mt-1.5 truncate font-mono text-[10px] uppercase tracking-wider"
+            className="mt-1.5 font-sans text-xs leading-snug "
             style={{ color: "var(--text-secondary)" }}
           >
-            {`${totalPages} ${totalPages === 1 ? "PAGE" : "PAGES"}`}
-            {book.file_size > 0 && ` // ${formatFileSize(book.file_size)}`}
+            {`${totalPages} ${totalPages === 1 ? "page" : "pages"}`}
+            {book.file_size > 0 && ` · ${formatFileSize(book.file_size)}`}
           </p>
           {folderLabel && (
             <p
-              className="mt-1 truncate font-mono text-[10px] font-semibold uppercase tracking-wider"
+              className="mt-1 truncate font-sans text-xs font-semibold "
               style={{ color: "var(--accent)" }}
             >
-              IN {folderLabel}
+              {folderLabel}
             </p>
           )}
         </Link>
@@ -177,7 +177,7 @@ export function BookCard({
             aria-label={`Book actions for ${book.title}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="flex h-7 w-7 items-center justify-center rounded-xs border transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border transition-colors hover:bg-[var(--bg-elevated)]"
             style={{
               color: "var(--text-secondary)",
               borderColor: menuOpen ? "var(--border-subtle)" : "transparent",
@@ -190,7 +190,7 @@ export function BookCard({
           {menuOpen && (
             <div
               role="menu"
-              className="absolute right-0 bottom-8 z-30 w-44 overflow-hidden rounded-sm border py-1 shadow-xl"
+              className="absolute right-0 bottom-8 z-30 w-44 overflow-hidden rounded-xl border p-1 shadow-xl"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -203,7 +203,7 @@ export function BookCard({
                   setMenuOpen(false);
                   onRename(book);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors hover:opacity-80"
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-sans text-sm transition-colors hover:bg-[var(--bg-elevated)]"
                 style={{ color: "var(--text-primary)" }}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -216,7 +216,7 @@ export function BookCard({
                   setMenuOpen(false);
                   onMove(book);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors hover:opacity-80"
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-sans text-sm transition-colors hover:bg-[var(--bg-elevated)]"
                 style={{ color: "var(--text-primary)" }}
               >
                 <FolderInput className="h-3.5 w-3.5" />
@@ -229,7 +229,7 @@ export function BookCard({
                   setMenuOpen(false);
                   onDelete(book);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-red-500 transition-colors hover:bg-red-500/10"
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-sans text-sm text-red-500 transition-colors hover:bg-red-500/10"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete

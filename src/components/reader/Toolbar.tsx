@@ -170,7 +170,7 @@ export function Toolbar({ title, onJumpToPage }: ToolbarProps) {
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-[54px] text-center font-mono text-[11px]">
+          <span className="min-w-[54px] text-center font-sans text-xs">
             {currentPage} / {totalPages}
           </span>
           <button
@@ -281,9 +281,9 @@ export function Toolbar({ title, onJumpToPage }: ToolbarProps) {
                   />
                 ))}
               </div>
-              <div className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center justify-between text-xs">
                 <span style={{ color: "var(--text-secondary)" }}>Thickness</span>
-                <span className="font-mono font-semibold">{penWidth}px</span>
+                <span className="font-sans font-semibold">{penWidth}px</span>
               </div>
               <input
                 type="range"
@@ -349,9 +349,9 @@ export function Toolbar({ title, onJumpToPage }: ToolbarProps) {
                   />
                 ))}
               </div>
-              <div className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center justify-between text-xs">
                 <span style={{ color: "var(--text-secondary)" }}>Font Size</span>
-                <span className="font-mono font-semibold">{textFontSize}px</span>
+                <span className="font-sans font-semibold">{textFontSize}px</span>
               </div>
               <input
                 type="range"
@@ -446,7 +446,7 @@ export function Toolbar({ title, onJumpToPage }: ToolbarProps) {
                         <span className="text-xs font-semibold">
                           {opt.label}
                         </span>
-                        <span className="text-[10px] opacity-70">
+                        <span className="text-xs opacity-70">
                           {opt.desc}
                         </span>
                       </span>
@@ -460,11 +460,11 @@ export function Toolbar({ title, onJumpToPage }: ToolbarProps) {
                   className="mt-2 border-t pt-2"
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
-                  <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <div className="mb-1 flex items-center justify-between text-xs">
                     <span style={{ color: "var(--text-secondary)" }}>
                       Pixel Eraser Size
                     </span>
-                    <span className="font-mono font-semibold">
+                    <span className="font-sans font-semibold">
                       {eraserSize}px
                     </span>
                   </div>
@@ -517,7 +517,7 @@ export function Toolbar({ title, onJumpToPage }: ToolbarProps) {
         >
           <ZoomOut className="h-3.5 w-3.5" />
         </button>
-        <span className="min-w-[40px] text-center font-mono text-[11px]">
+        <span className="min-w-[40px] text-center font-sans text-xs">
           {Math.round(zoom * 100)}%
         </span>
         <button

@@ -48,9 +48,9 @@ export function FolderCard({
 
   const countParts: string[] = [];
   if (subfolderCount > 0) {
-    countParts.push(`${subfolderCount} SUB`);
+    countParts.push(`${subfolderCount} sub`);
   }
-  countParts.push(`${bookCount} ${bookCount === 1 ? "VOL" : "VOLS"}`);
+  countParts.push(`${bookCount} ${bookCount === 1 ? "book" : "books"}`);
 
   return (
     <div
@@ -63,7 +63,7 @@ export function FolderCard({
           onOpen(folder);
         }
       }}
-      className="group relative flex cursor-pointer select-none items-center justify-between gap-2.5 rounded-sm border px-3 py-2.5 transition-colors focus:outline-none focus:ring-1"
+      className="group relative flex cursor-pointer select-none items-center justify-between gap-2.5 card-lift rounded-xl border px-3.5 py-3"
       style={{
         backgroundColor: active ? "var(--accent)" : "var(--bg-surface)",
         borderColor: active ? "var(--accent)" : "var(--border-subtle)",
@@ -78,7 +78,7 @@ export function FolderCard({
           fillOpacity={0.22}
         />
         <span
-          className="truncate font-mono text-xs font-semibold uppercase tracking-wider"
+          className="truncate font-sans text-sm font-semibold "
           title={folder.name}
         >
           {folder.name}
@@ -87,7 +87,7 @@ export function FolderCard({
 
       <div className="flex shrink-0 items-center gap-1.5">
         <span
-          className="rounded-xs border px-1.5 py-0.5 font-mono text-[10px] tabular-nums tracking-wider"
+          className="rounded-xs border px-1.5 py-0.5 font-sans text-xs tabular-nums "
           style={{
             borderColor: active
               ? "rgba(0,0,0,0.22)"
@@ -98,7 +98,7 @@ export function FolderCard({
             color: active ? "var(--accent-contrast)" : "var(--text-secondary)",
           }}
         >
-          {countParts.join(" / ")}
+          {countParts.join(" · ")}
         </span>
 
         <div
@@ -126,7 +126,7 @@ export function FolderCard({
           {menuOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-7 z-30 w-40 overflow-hidden rounded-sm border py-1 shadow-xl"
+              className="absolute right-0 top-7 z-30 w-48 overflow-hidden rounded-xl border p-1 shadow-xl"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -139,11 +139,11 @@ export function FolderCard({
                   setMenuOpen(false);
                   onEdit(folder);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors hover:opacity-80"
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-sans text-sm transition-colors hover:bg-[var(--bg-elevated)]"
                 style={{ color: "var(--text-primary)" }}
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Rename / Color
+                Rename or recolor
               </button>
               <button
                 type="button"
@@ -152,7 +152,7 @@ export function FolderCard({
                   setMenuOpen(false);
                   onDelete(folder);
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-red-500 transition-colors hover:bg-red-500/10"
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-sans text-sm text-red-500 transition-colors hover:bg-red-500/10"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete

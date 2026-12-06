@@ -337,7 +337,7 @@ function ReaderPageShell({
     <div
       ref={wrapperRef}
       data-page-number={pageNumber}
-      className="relative mx-auto shrink-0 overflow-hidden rounded-sm shadow-lg"
+      className="relative mx-auto shrink-0 overflow-hidden rounded-md shadow-lg"
       style={{
         width: `${width}px`,
         height: `${height}px`,
@@ -2531,7 +2531,7 @@ export default function ReaderPage() {
                   const parsed = Number(pageInput);
                   if (!Number.isNaN(parsed)) jumpToPage(parsed);
                 }}
-                className="mt-0.5 flex items-center gap-1 text-[11px]"
+                className="mt-0.5 flex items-center gap-1 text-xs"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <span className="hidden sm:inline">Page</span>
@@ -2541,7 +2541,7 @@ export default function ReaderPage() {
                   max={totalPages}
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-10 rounded border px-1 py-0.5 text-center text-[11px] font-medium outline-none sm:w-11"
+                  className="w-10 rounded border px-1 py-0.5 text-center text-xs font-medium outline-none sm:w-11"
                   style={{
                     backgroundColor: "var(--bg-elevated)",
                     borderColor: "var(--border-subtle)",
@@ -2663,7 +2663,7 @@ export default function ReaderPage() {
                             <span className="text-xs font-semibold">
                               {opt.label}
                             </span>
-                            <span className="text-[10px] opacity-70">
+                            <span className="text-xs opacity-70">
                               {opt.desc}
                             </span>
                           </span>
@@ -2677,11 +2677,11 @@ export default function ReaderPage() {
                       className="mt-2 border-t pt-2"
                       style={{ borderColor: "var(--border-subtle)" }}
                     >
-                      <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <div className="mb-1 flex items-center justify-between text-xs">
                         <span style={{ color: "var(--text-secondary)" }}>
                           Pixel Eraser Size
                         </span>
-                        <span className="font-mono font-semibold">
+                        <span className="font-sans font-semibold">
                           {eraserSize}px
                         </span>
                       </div>
@@ -2843,18 +2843,18 @@ export default function ReaderPage() {
                 type="button"
                 onClick={() => setTextFontSize(textFontSize - 2)}
                 title="Smaller text"
-                className="rounded px-1 text-[11px] font-semibold hover:opacity-80 touch-manipulation"
+                className="rounded px-1 text-xs font-semibold hover:opacity-80 touch-manipulation"
               >
                 A-
               </button>
-              <span className="min-w-[26px] text-center font-mono text-[10px]">
+              <span className="min-w-[26px] text-center font-sans text-xs">
                 {textFontSize}
               </span>
               <button
                 type="button"
                 onClick={() => setTextFontSize(textFontSize + 2)}
                 title="Larger text"
-                className="rounded px-1 text-[11px] font-semibold hover:opacity-80 touch-manipulation"
+                className="rounded px-1 text-xs font-semibold hover:opacity-80 touch-manipulation"
               >
                 A+
               </button>
@@ -2866,7 +2866,7 @@ export default function ReaderPage() {
         <div className="flex items-center gap-1.5">
           {book && (
             <div
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[11px] font-medium"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium"
               style={{
                 backgroundColor: "var(--bg-elevated)",
                 borderColor: "var(--border-subtle)",
@@ -3074,7 +3074,7 @@ export default function ReaderPage() {
           {/* Fast Page Scrubber */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <span
-              className="shrink-0 text-[11px] font-semibold tabular-nums"
+              className="shrink-0 text-xs font-semibold tabular-nums"
               style={{ color: "var(--text-secondary)" }}
             >
               {currentPage}/{totalPages}
@@ -3110,7 +3110,7 @@ export default function ReaderPage() {
               type="button"
               onClick={handleFitWidth}
               title="Fit width"
-              className="px-1.5 text-[11px] font-semibold tabular-nums touch-manipulation"
+              className="px-1.5 text-xs font-semibold tabular-nums touch-manipulation"
             >
               {Math.round(zoom * 100)}%
             </button>

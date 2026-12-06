@@ -41,30 +41,65 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-6 bg-stone-50">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-sm border border-stone-200 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-md">
+    <main
+      className="flex min-h-screen items-center justify-center p-6"
+      style={{
+        backgroundColor: "var(--bg-app)",
+        color: "var(--text-primary)",
+        backgroundImage:
+          "radial-gradient(60rem 30rem at 50% -10%, var(--accent-soft), transparent 70%)",
+      }}
+    >
+      <div
+        className="w-full max-w-sm space-y-6 rounded-3xl border p-8"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+          boxShadow: "var(--shadow-card-hover)",
+        }}
+      >
+        <div className="space-y-3 text-center">
+          <div
+            className="inline-flex h-14 w-14 items-center justify-center rounded-2xl shadow-md"
+            style={{
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-contrast)",
+            }}
+          >
             <BookOpen className="h-7 w-7" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-900">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight">
             Boi Pori
           </h1>
-          <p className="text-sm text-stone-500">
-            Your personal PDF library synced with your Google Drive.
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            Your personal PDF library, synced with your Google Drive.
           </p>
         </div>
 
-        <div className="rounded-xl bg-stone-50 border border-stone-200/80 p-3.5 flex items-start gap-3 text-xs text-stone-600">
-          <HardDrive className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+        <div
+          className="flex items-start gap-3 rounded-xl border p-3.5 text-xs leading-relaxed"
+          style={{
+            backgroundColor: "var(--bg-app)",
+            borderColor: "var(--border-subtle)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <HardDrive
+            className="mt-0.5 h-4 w-4 shrink-0"
+            style={{ color: "var(--accent)" }}
+          />
           <p>
-            PDFs are stored privately in a <strong>Boi Pori Books</strong>{" "}
-            folder on your Google Drive. Boi Pori only accesses files it creates.
+            PDFs are stored privately in a{" "}
+            <strong style={{ color: "var(--text-primary)" }}>
+              Boi Pori Books
+            </strong>{" "}
+            folder on your Google Drive. Boi Pori only accesses files it
+            creates.
           </p>
         </div>
 
         {error && (
-          <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600">
             {error}
           </div>
         )}
@@ -72,7 +107,11 @@ export default function LoginPage() {
         <button
           onClick={handleGoogleSignIn}
           disabled={loading}
-          className="w-full flex items-center justify-center gap-3 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 active:scale-[0.99] transition disabled:opacity-60 cursor-pointer"
+          className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold shadow-sm transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
+          style={{
+            backgroundColor: "var(--accent)",
+            color: "var(--accent-contrast)",
+          }}
         >
           {loading ? (
             <>

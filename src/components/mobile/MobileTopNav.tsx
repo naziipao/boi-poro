@@ -74,7 +74,7 @@ export function MobileTopNav({
           className="boi-pori-logo flex min-w-0 items-center gap-2.5 text-left"
         >
           <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm shadow-xs"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-xs"
             style={{
               backgroundColor: "var(--accent)",
               color: "var(--accent-contrast)",
@@ -83,15 +83,14 @@ export function MobileTopNav({
             <BookOpen className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <span className="block truncate font-serif text-lg font-bold leading-none tracking-tight">
+            <span className="block truncate font-serif text-lg font-semibold leading-none tracking-tight">
               Boi Pori
             </span>
             <span
-              className="mt-1 block truncate font-mono text-[10px] uppercase tracking-[0.18em]"
+              className="mt-1 block truncate font-sans text-xs "
               style={{ color: "var(--text-secondary)" }}
             >
-              {totalBooksCount} {totalBooksCount === 1 ? "VOLUME" : "VOLUMES"} //
-              PDF
+              {totalBooksCount} {totalBooksCount === 1 ? "book" : "books"}
             </span>
           </div>
         </button>
@@ -109,7 +108,7 @@ export function MobileTopNav({
               onClick={() => setThemeOpen((prev) => !prev)}
               aria-label="Switch reading theme"
               aria-expanded={themeOpen}
-              className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors"
+              className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-sans text-sm font-semibold transition-colors"
               style={{
                 backgroundColor: themeOpen
                   ? "var(--bg-elevated)"
@@ -122,7 +121,7 @@ export function MobileTopNav({
                 className="h-3.5 w-3.5"
                 style={{ color: "var(--accent)" }}
               />
-              <span>THEME</span>
+              <span>Theme</span>
             </button>
 
             {themeOpen && (
@@ -134,10 +133,10 @@ export function MobileTopNav({
                 }}
               >
                 <p
-                  className="mb-1.5 px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em]"
+                  className="mb-1.5 px-1 font-sans text-xs font-semibold "
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  PAPER SURFACE
+                  Appearance
                 </p>
                 <ThemeSwitcher />
               </div>
@@ -149,7 +148,7 @@ export function MobileTopNav({
             onClick={onSignOut}
             title={`Sign out (${userEmail})`}
             aria-label="Sign out"
-            className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-mono text-[11px] uppercase tracking-wider transition-opacity hover:opacity-80"
+            className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-sans text-xs transition-opacity hover:opacity-80"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
@@ -157,7 +156,7 @@ export function MobileTopNav({
             }}
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span>EXIT</span>
+            <span>Sign out</span>
           </button>
         </div>
       </div>
@@ -172,17 +171,17 @@ export function MobileTopNav({
           <button
             type="button"
             onClick={onSelectArchive}
-            className="relative shrink-0 px-3 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] transition-colors"
+            className="relative shrink-0 px-3 py-2.5 font-sans text-sm font-semibold transition-colors"
             style={{
               color: isArchiveActive
                 ? "var(--accent)"
                 : "var(--text-secondary)",
             }}
           >
-            ARCHIVE
+            Library
             {isArchiveActive && (
               <span
-                className="absolute inset-x-3 bottom-0 h-0.5"
+                className="absolute inset-x-3 bottom-0 h-0.5 rounded-full"
                 style={{ backgroundColor: "var(--accent)" }}
               />
             )}
@@ -191,17 +190,17 @@ export function MobileTopNav({
           <button
             type="button"
             onClick={onSelectReading}
-            className="relative shrink-0 px-3 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] transition-colors"
+            className="relative shrink-0 px-3 py-2.5 font-sans text-sm font-semibold transition-colors"
             style={{
               color: isReadingActive
                 ? "var(--accent)"
                 : "var(--text-secondary)",
             }}
           >
-            READING
+            Reading
             {isReadingActive && (
               <span
-                className="absolute inset-x-3 bottom-0 h-0.5"
+                className="absolute inset-x-3 bottom-0 h-0.5 rounded-full"
                 style={{ backgroundColor: "var(--accent)" }}
               />
             )}
@@ -210,17 +209,17 @@ export function MobileTopNav({
           <button
             type="button"
             onClick={onSelectUnfiled}
-            className="relative shrink-0 px-3 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] transition-colors"
+            className="relative shrink-0 px-3 py-2.5 font-sans text-sm font-semibold transition-colors"
             style={{
               color: isUnfiledActive
                 ? "var(--accent)"
                 : "var(--text-secondary)",
             }}
           >
-            UNFILED
+            Unfiled
             {isUnfiledActive && (
               <span
-                className="absolute inset-x-3 bottom-0 h-0.5"
+                className="absolute inset-x-3 bottom-0 h-0.5 rounded-full"
                 style={{ backgroundColor: "var(--accent)" }}
               />
             )}
@@ -234,19 +233,19 @@ export function MobileTopNav({
           <button
             type="button"
             onClick={onCreateFolder}
-            className="shrink-0 px-2.5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] transition-opacity hover:opacity-80"
+            className="shrink-0 px-2.5 py-2.5 font-sans text-sm font-semibold transition-opacity hover:opacity-80"
             style={{ color: "var(--text-primary)" }}
           >
-            + FOLDER
+            + Folder
           </button>
 
           <button
             type="button"
             onClick={onUpload}
-            className="shrink-0 px-2.5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] transition-opacity hover:opacity-80"
+            className="shrink-0 px-2.5 py-2.5 font-sans text-sm font-semibold transition-opacity hover:opacity-80"
             style={{ color: "var(--accent)" }}
           >
-            + UPLOAD
+            + Upload
           </button>
         </div>
       </nav>

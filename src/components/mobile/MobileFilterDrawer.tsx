@@ -38,10 +38,10 @@ interface MobileFilterDrawerProps {
 }
 
 const STATUS_LABELS: Record<StatusFilter, string> = {
-  all: "ALL",
-  in_progress: "READING",
-  unread: "UNREAD",
-  completed: "FINISHED",
+  all: "All",
+  in_progress: "Reading",
+  unread: "Unread",
+  completed: "Finished",
 };
 
 export function MobileFilterDrawer({
@@ -104,18 +104,18 @@ export function MobileFilterDrawer({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span
-            className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-            style={{ color: "var(--text-secondary)" }}
+            className="eyebrow "
+            
           >
-            {currentFolder ? "SHELVES" : "ARCHIVE FOLDERS"}
+            {currentFolder ? "Subfolders" : "Folders"}
           </span>
           <button
             type="button"
             onClick={onCreateFolder}
-            className="font-mono text-[11px] font-semibold uppercase tracking-wider"
+            className="font-sans text-xs font-semibold "
             style={{ color: "var(--accent)" }}
           >
-            + NEW
+            + New
           </button>
         </div>
 
@@ -123,7 +123,7 @@ export function MobileFilterDrawer({
           type="button"
           onClick={() => setFiltersExpanded((prev) => !prev)}
           aria-expanded={filtersExpanded}
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider transition-colors"
+          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border px-2.5 py-1 font-sans text-xs font-semibold transition-colors"
           style={{
             backgroundColor:
               filtersExpanded || activeFilterCount > 0
@@ -136,10 +136,10 @@ export function MobileFilterDrawer({
           }}
         >
           <SlidersHorizontal className="h-3 w-3" />
-          <span>STATUS: {STATUS_LABELS[statusFilter]}</span>
+          <span>Status: {STATUS_LABELS[statusFilter]}</span>
           {activeFilterCount > 0 && (
             <span
-              className="rounded-xs px-1 text-[9px]"
+              className="rounded-xs px-1 text-xs"
               style={{
                 backgroundColor: "var(--accent)",
                 color: "var(--accent-contrast)",
@@ -161,7 +161,7 @@ export function MobileFilterDrawer({
         <button
           type="button"
           onClick={onSelectAllBooks}
-          className="flex min-h-[38px] shrink-0 items-center gap-2 rounded-sm border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors"
+          className="flex min-h-[38px] shrink-0 items-center gap-2 rounded-sm border px-3 py-1.5 font-sans text-xs transition-colors"
           style={{
             backgroundColor:
               currentFolderId === null && scopeFilter === "all"
@@ -177,8 +177,8 @@ export function MobileFilterDrawer({
                 : "var(--text-primary)",
           }}
         >
-          <span className="font-semibold">ALL BOOKS</span>
-          <span className="text-[10px] opacity-80 tabular-nums">
+          <span className="font-semibold">All books</span>
+          <span className="text-xs opacity-80 tabular-nums">
             {totalBooksCount}
           </span>
         </button>
@@ -186,7 +186,7 @@ export function MobileFilterDrawer({
         <button
           type="button"
           onClick={onSelectUnfiled}
-          className="flex min-h-[38px] shrink-0 items-center gap-2 rounded-sm border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors"
+          className="flex min-h-[38px] shrink-0 items-center gap-2 rounded-sm border px-3 py-1.5 font-sans text-xs transition-colors"
           style={{
             backgroundColor:
               currentFolderId === null && scopeFilter === "unfiled"
@@ -202,8 +202,8 @@ export function MobileFilterDrawer({
                 : "var(--text-primary)",
           }}
         >
-          <span className="font-semibold">UNFILED</span>
-          <span className="text-[10px] opacity-80 tabular-nums">
+          <span className="font-semibold">Unfiled</span>
+          <span className="text-xs opacity-80 tabular-nums">
             {unfiledCount}
           </span>
         </button>
@@ -225,7 +225,7 @@ export function MobileFilterDrawer({
                   setFolderMenuId(null);
                   onSelectFolder(folder.id);
                 }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-l-sm border-y border-l px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors"
+                className="flex min-h-[38px] items-center gap-1.5 rounded-l-sm border-y border-l px-3 py-1.5 font-sans text-xs transition-colors"
                 style={{
                   backgroundColor: isActive
                     ? "var(--accent)"
@@ -249,7 +249,7 @@ export function MobileFilterDrawer({
                 <span className="max-w-[140px] truncate font-semibold">
                   {folder.name}
                 </span>
-                <span className="text-[10px] opacity-80 tabular-nums">
+                <span className="text-xs opacity-80 tabular-nums">
                   {count}
                 </span>
               </button>
@@ -296,7 +296,7 @@ export function MobileFilterDrawer({
                       setFolderMenuId(null);
                       onEditFolder(folder);
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left font-sans text-xs "
                     style={{ color: "var(--text-primary)" }}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -309,7 +309,7 @@ export function MobileFilterDrawer({
                       setFolderMenuId(null);
                       onDeleteFolder(folder);
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-red-500"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left font-sans text-xs text-red-500"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Delete
@@ -332,28 +332,28 @@ export function MobileFilterDrawer({
         >
           <div>
             <span
-              className="mb-2 block font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-              style={{ color: "var(--text-secondary)" }}
+              className="eyebrow mb-2 block "
+              
             >
-              READING STATUS
+              Reading status
             </span>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {(
                 [
-                  { id: "all", label: "ALL", count: totalBooksCount },
+                  { id: "all", label: "All", count: totalBooksCount },
                   {
                     id: "in_progress",
-                    label: "READING",
+                    label: "Reading",
                     count: statusCounts.inProgress,
                   },
                   {
                     id: "unread",
-                    label: "UNREAD",
+                    label: "Unread",
                     count: statusCounts.unread,
                   },
                   {
                     id: "completed",
-                    label: "FINISHED",
+                    label: "Finished",
                     count: statusCounts.completed,
                   },
                 ] as const
@@ -364,7 +364,7 @@ export function MobileFilterDrawer({
                     key={item.id}
                     type="button"
                     onClick={() => onChangeStatus(item.id)}
-                    className="flex min-h-[38px] items-center justify-between rounded-sm border px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors"
+                    className="flex min-h-[38px] items-center justify-between rounded-sm border px-2.5 py-1.5 font-sans text-xs transition-colors"
                     style={{
                       backgroundColor: active
                         ? "var(--accent)"
@@ -403,10 +403,10 @@ export function MobileFilterDrawer({
               }}
             >
               <span
-                className="font-mono text-[11px] font-semibold uppercase tracking-wider"
+                className="font-sans text-xs font-semibold "
                 style={{ color: "var(--text-primary)" }}
               >
-                HIDE FINISHED BOOKS
+                Hide finished books
               </span>
               <span
                 className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"

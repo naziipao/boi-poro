@@ -45,8 +45,8 @@ import {
 } from "@/components/mobile";
 
 const FOLDER_COLORS = [
+  "#1f7a5c",
   "#d9822b",
-  "#b85d19",
   "#10b981",
   "#0ea5e9",
   "#8b5cf6",
@@ -628,10 +628,10 @@ export default function LibraryPage() {
             style={{ color: "var(--accent)" }}
           />
           <span
-            className="font-mono text-xs uppercase tracking-widest"
+            className="font-sans text-xs "
             style={{ color: "var(--text-secondary)" }}
           >
-            LOADING ARCHIVE...
+            Loading your library…
           </span>
         </div>
       </div>
@@ -639,18 +639,18 @@ export default function LibraryPage() {
   }
 
   const activeScopeTitle = isSearching
-    ? `SEARCH // "${searchQuery.trim()}"`
+    ? `Results for “${searchQuery.trim()}”`
     : currentFolder
-      ? `FOLDER // ${currentFolder.name}`
+      ? currentFolder.name
       : scopeFilter === "unfiled"
-        ? "ROOT // UNFILED VOLUMES"
+        ? "Unfiled books"
         : statusFilter === "in_progress"
-          ? "STATUS // IN PROGRESS"
+          ? "Currently reading"
           : statusFilter === "completed"
-            ? "STATUS // COMPLETED"
+            ? "Finished books"
             : statusFilter === "unread"
-              ? "STATUS // UNREAD"
-              : "ALL ARCHIVE VOLUMES";
+              ? "Unread books"
+              : "All books";
 
   const showContinueReading =
     !isSearching &&
@@ -711,7 +711,7 @@ export default function LibraryPage() {
             className="boi-pori-logo flex items-center gap-3 text-left"
           >
             <div
-              className="flex h-9 w-9 items-center justify-center rounded-sm shadow-xs"
+              className="flex h-9 w-9 items-center justify-center rounded-xl shadow-xs"
               style={{
                 backgroundColor: "var(--accent)",
                 color: "var(--accent-contrast)",
@@ -720,14 +720,14 @@ export default function LibraryPage() {
               <BookOpen className="h-4 w-4" />
             </div>
             <div>
-              <span className="block font-serif text-lg font-bold leading-none tracking-tight">
+              <span className="block font-serif text-lg font-semibold leading-none tracking-tight">
                 Boi Pori
               </span>
               <span
-                className="mt-1 block font-mono text-[9px] uppercase tracking-[0.22em]"
+                className="mt-1 block font-sans text-xs "
                 style={{ color: "var(--text-secondary)" }}
               >
-                PERSONAL ARCHIVE // PDF
+                Your PDF library
               </span>
             </div>
           </button>
@@ -740,7 +740,7 @@ export default function LibraryPage() {
             <button
               type="button"
               onClick={resetToRoot}
-              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors"
+              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
               style={{
                 color:
                   currentFolderId === null &&
@@ -750,7 +750,7 @@ export default function LibraryPage() {
                     : "var(--text-secondary)",
               }}
             >
-              ARCHIVE
+              Library
             </button>
             <button
               type="button"
@@ -759,7 +759,7 @@ export default function LibraryPage() {
                 setScopeFilter("all");
                 setStatusFilter("in_progress");
               }}
-              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors"
+              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
               style={{
                 color:
                   statusFilter === "in_progress"
@@ -767,7 +767,7 @@ export default function LibraryPage() {
                     : "var(--text-secondary)",
               }}
             >
-              READING
+              Reading
             </button>
             <button
               type="button"
@@ -776,7 +776,7 @@ export default function LibraryPage() {
                 setScopeFilter("unfiled");
                 setStatusFilter("all");
               }}
-              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors"
+              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
               style={{
                 color:
                   scopeFilter === "unfiled"
@@ -784,37 +784,37 @@ export default function LibraryPage() {
                     : "var(--text-secondary)",
               }}
             >
-              UNFILED
+              Unfiled
             </button>
             <button
               type="button"
               onClick={openCreateFolder}
-              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors hover:opacity-80"
+              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
               style={{ color: "var(--text-secondary)" }}
             >
-              + FOLDER
+              + Folder
             </button>
             <button
               type="button"
               onClick={() => setUploadOpen(true)}
-              className="font-mono text-[11px] uppercase tracking-[0.18em] transition-colors hover:opacity-80"
+              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
               style={{ color: "var(--text-secondary)" }}
             >
-              + UPLOAD
+              + Upload
             </button>
           </nav>
 
           {/* Right Status + Theme + Sign Out */}
           <div className="flex items-center gap-2.5">
             <span
-              className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em]"
+              className="inline-flex items-center gap-1.5 font-sans text-xs "
               style={{ color: "var(--text-secondary)" }}
             >
               <span
                 className="h-1.5 w-1.5 rounded-full"
                 style={{ backgroundColor: "var(--accent)" }}
               />
-              {books.length} {books.length === 1 ? "VOLUME" : "BOOKS"}
+              {books.length} {books.length === 1 ? "book" : "books"}
             </span>
 
             <ThemeSwitcher />
@@ -823,7 +823,7 @@ export default function LibraryPage() {
               type="button"
               onClick={handleSignOut}
               title={`Sign out (${userEmail})`}
-              className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-mono text-[11px] uppercase tracking-wider transition-opacity hover:opacity-80"
+              className="flex h-9 items-center gap-1.5 rounded-sm border px-2.5 font-sans text-xs transition-opacity hover:opacity-80"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
@@ -831,7 +831,7 @@ export default function LibraryPage() {
               }}
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>EXIT</span>
+              <span>Sign out</span>
             </button>
           </div>
         </div>
@@ -844,35 +844,34 @@ export default function LibraryPage() {
       >
         <div className="mx-auto max-w-7xl px-4 pb-5 pt-5 sm:px-6 sm:pb-7 sm:pt-9">
           <p
-            className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] sm:text-[11px] sm:tracking-[0.22em]"
+            className="font-sans text-xs font-semibold sm:text-xs sm:"
             style={{ color: "var(--accent)" }}
           >
             {currentFolder
-              ? `DIRECTORY // ${breadcrumbs.map((b) => b.name).join(" / ")}`
-              : "THE READING FLOOR // PERSONAL ARCHIVE"}
+              ? breadcrumbs.map((b) => b.name).join(" / ")
+              : "Your personal library"}
           </p>
 
-          <div className="mt-1.5 flex flex-col justify-between gap-3.5 sm:mt-2 sm:flex-row sm:items-end sm:gap-4">
+          <div className="mt-1.5 flex flex-col justify-between gap-3.5 sm:mt-2 lg:flex-row lg:items-end lg:gap-4">
             <div className="min-w-0">
-              <h1 className="truncate pb-1.5 font-serif text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
-                {currentFolder ? `${currentFolder.name}.` : "The Library"}
+              <h1 className="truncate pb-1.5 font-serif text-3xl font-semibold leading-tight tracking-tight sm:text-4xl lg:text-5xl">
+                {currentFolder ? currentFolder.name : "Your Library"}
               </h1>
             </div>
 
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 lg:justify-end">
               <span
-                className="font-mono text-[10px] uppercase tracking-[0.14em] sm:text-[11px]"
+                className="font-sans text-xs sm:text-xs"
                 style={{ color: "var(--text-secondary)" }}
               >
-                SHOWING {visibleBooks.length} OF {books.length} VOLUMES · DRIVE
-                SYNCED
+                Showing {visibleBooks.length} of {books.length} books · synced with Drive
               </span>
 
               <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                 <button
                   type="button"
                   onClick={openCreateFolder}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm border px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors hover:opacity-85 sm:min-h-0"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 font-sans text-sm font-semibold transition-colors hover:opacity-85 sm:min-h-0"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-subtle)",
@@ -886,7 +885,7 @@ export default function LibraryPage() {
                 <button
                   type="button"
                   onClick={() => setUploadOpen(true)}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider shadow-xs transition-opacity hover:opacity-90 sm:min-h-0"
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 font-sans text-sm font-semibold shadow-xs transition-opacity hover:opacity-90 sm:min-h-0"
                   style={{
                     backgroundColor: "var(--accent)",
                     color: "var(--accent-contrast)",
@@ -910,7 +909,7 @@ export default function LibraryPage() {
       {/* Full-Width Archive Search Bar */}
       <div className="mx-auto max-w-7xl px-4 pt-2.5 sm:px-6">
         <div
-          className="relative flex items-center rounded-sm border transition-colors"
+          className="field-wrap relative flex items-center rounded-xl border shadow-xs transition-colors"
           style={{
             backgroundColor: "var(--bg-surface)",
             borderColor: "var(--border-subtle)",
@@ -925,8 +924,8 @@ export default function LibraryPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search title, folder, notes, or catalog index..."
-            className="w-full bg-transparent px-3 py-2.5 font-mono text-base outline-none placeholder:opacity-65 sm:text-xs"
+            placeholder="Search books, folders, notes…"
+            className="w-full bg-transparent px-3 py-3 font-sans text-base outline-none placeholder:opacity-70 sm:text-sm"
             style={{ color: "var(--text-primary)" }}
           />
           {searchQuery ? (
@@ -941,7 +940,7 @@ export default function LibraryPage() {
             </button>
           ) : (
             <div
-              className="mr-3 hidden shrink-0 items-center gap-1 font-mono text-[10px] sm:flex"
+              className="mr-3 hidden shrink-0 items-center gap-1 font-sans text-xs sm:flex"
               style={{ color: "var(--text-secondary)" }}
             >
               <kbd
@@ -972,14 +971,14 @@ export default function LibraryPage() {
       <main className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
         {/* Error Banner */}
         {bannerError && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-red-500/40 bg-red-500/10 px-4 py-3 font-mono text-xs text-red-500">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-red-500/40 bg-red-500/10 px-4 py-3 font-sans text-xs text-red-500">
             <span>{bannerError}</span>
             <div className="flex items-center gap-2">
               {bannerError.toLowerCase().includes("drive") && (
                 <button
                   type="button"
                   onClick={handleReconnectDrive}
-                  className="rounded-xs bg-red-600 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white"
+                  className="rounded-xs bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
                 >
                   Reconnect Drive
                 </button>
@@ -998,7 +997,7 @@ export default function LibraryPage() {
         {/* Breadcrumbs Strip when inside a folder */}
         {!isSearching && currentFolderId !== null && (
           <div
-            className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-sm border px-3 py-2"
+            className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
@@ -1006,7 +1005,7 @@ export default function LibraryPage() {
           >
             <nav
               aria-label="Folder breadcrumbs"
-              className="flex flex-wrap items-center gap-1 font-mono text-[11px] uppercase tracking-wider"
+              className="flex flex-wrap items-center gap-1 font-sans text-xs "
             >
               <button
                 type="button"
@@ -1015,7 +1014,7 @@ export default function LibraryPage() {
                 style={{ color: "var(--text-secondary)" }}
               >
                 <Home className="h-3.5 w-3.5" />
-                ARCHIVE
+                Library
               </button>
 
               {breadcrumbs.map((crumb, idx) => {
@@ -1048,7 +1047,7 @@ export default function LibraryPage() {
               onClick={() =>
                 setCurrentFolderId(currentFolder?.parent_id ?? null)
               }
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xs border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors hover:opacity-80"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xs border px-2.5 py-1 font-sans text-xs transition-colors hover:opacity-80"
               style={{
                 backgroundColor: "var(--bg-elevated)",
                 borderColor: "var(--border-subtle)",
@@ -1103,18 +1102,18 @@ export default function LibraryPage() {
             <div>
               <div className="mb-2.5 flex items-center justify-between">
                 <span
-                  className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-                  style={{ color: "var(--text-secondary)" }}
+                  className="eyebrow "
+                  
                 >
-                  {currentFolder ? "DIRECTORY SHELVES" : "ARCHIVE FOLDERS"}
+                  {currentFolder ? "Subfolders" : "Folders"}
                 </span>
                 <button
                   type="button"
                   onClick={openCreateFolder}
-                  className="font-mono text-[10px] uppercase tracking-wider transition-opacity hover:opacity-75"
+                  className="font-sans text-xs transition-opacity hover:opacity-75"
                   style={{ color: "var(--accent)" }}
                 >
-                  + NEW
+                  + New
                 </button>
               </div>
 
@@ -1127,7 +1126,7 @@ export default function LibraryPage() {
                     setScopeFilter("all");
                     setSearchQuery("");
                   }}
-                  className="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors"
+                  className="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left font-sans text-xs transition-colors"
                   style={{
                     backgroundColor:
                       currentFolderId === null && scopeFilter === "all"
@@ -1143,8 +1142,8 @@ export default function LibraryPage() {
                         : "var(--text-primary)",
                   }}
                 >
-                  <span className="truncate font-semibold">ALL BOOKS</span>
-                  <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
+                  <span className="truncate font-semibold">All books</span>
+                  <span className="shrink-0 text-xs opacity-80 tabular-nums">
                     {books.length}
                   </span>
                 </button>
@@ -1157,7 +1156,7 @@ export default function LibraryPage() {
                     setScopeFilter("unfiled");
                     setSearchQuery("");
                   }}
-                  className="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors"
+                  className="flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left font-sans text-xs transition-colors"
                   style={{
                     backgroundColor:
                       currentFolderId === null && scopeFilter === "unfiled"
@@ -1173,8 +1172,8 @@ export default function LibraryPage() {
                         : "var(--text-primary)",
                   }}
                 >
-                  <span className="truncate font-semibold">UNFILED</span>
-                  <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
+                  <span className="truncate font-semibold">Unfiled</span>
+                  <span className="shrink-0 text-xs opacity-80 tabular-nums">
                     {unfiledCount}
                   </span>
                 </button>
@@ -1200,7 +1199,7 @@ export default function LibraryPage() {
                           setSidebarMenuFolderId(null);
                         }}
                         title={folder.name}
-                        className="flex w-full items-center justify-between gap-1.5 rounded-sm border px-2.5 py-2 text-left font-mono text-[11px] uppercase tracking-wider transition-colors"
+                        className="flex w-full items-center justify-between gap-1.5 rounded-sm border px-2.5 py-2 text-left font-sans text-xs transition-colors"
                         style={{
                           backgroundColor: isActive
                             ? "var(--accent)"
@@ -1226,7 +1225,7 @@ export default function LibraryPage() {
                             {folder.name}
                           </span>
                         </span>
-                        <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
+                        <span className="shrink-0 text-xs opacity-80 tabular-nums">
                           {count}
                         </span>
                       </button>
@@ -1268,7 +1267,7 @@ export default function LibraryPage() {
                               setSidebarMenuFolderId(null);
                               openEditFolder(folder);
                             }}
-                            className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-[10px] uppercase tracking-wider"
+                            className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-sans text-xs "
                             style={{ color: "var(--text-primary)" }}
                           >
                             <Pencil className="h-3 w-3" />
@@ -1281,7 +1280,7 @@ export default function LibraryPage() {
                               setSidebarMenuFolderId(null);
                               handleDeleteFolder(folder);
                             }}
-                            className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-mono text-[10px] uppercase tracking-wider text-red-500"
+                            className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left font-sans text-xs text-red-500"
                           >
                             <Trash2 className="h-3 w-3" />
                             Delete
@@ -1297,28 +1296,28 @@ export default function LibraryPage() {
             {/* Reading Status Box */}
             <div>
               <span
-                className="mb-2.5 block font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-                style={{ color: "var(--text-secondary)" }}
+                className="eyebrow mb-2.5 block "
+                
               >
-                READING STATUS
+                Reading status
               </span>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    { id: "all", label: "ALL", count: books.length },
+                    { id: "all", label: "All", count: books.length },
                     {
                       id: "in_progress",
-                      label: "READING",
+                      label: "Reading",
                       count: statusCounts.inProgress,
                     },
                     {
                       id: "unread",
-                      label: "UNREAD",
+                      label: "Unread",
                       count: statusCounts.unread,
                     },
                     {
                       id: "completed",
-                      label: "FINISHED",
+                      label: "Finished",
                       count: statusCounts.completed,
                     },
                   ] as const
@@ -1329,7 +1328,7 @@ export default function LibraryPage() {
                       key={item.id}
                       type="button"
                       onClick={() => setStatusFilter(item.id)}
-                      className="flex items-center justify-between rounded-sm border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors"
+                      className="flex items-center justify-between rounded-sm border px-2.5 py-1.5 font-sans text-xs transition-colors"
                       style={{
                         backgroundColor: active
                           ? "var(--accent)"
@@ -1358,10 +1357,10 @@ export default function LibraryPage() {
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <span
-                className="mb-2.5 block font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-                style={{ color: "var(--text-secondary)" }}
+                className="eyebrow mb-2.5 block "
+                
               >
-                VISIBILITY
+                Visibility
               </span>
               <button
                 type="button"
@@ -1389,10 +1388,10 @@ export default function LibraryPage() {
                   />
                 </span>
                 <span
-                  className="font-mono text-[10px] font-semibold uppercase tracking-wider"
+                  className="font-sans text-xs font-semibold "
                   style={{ color: "var(--text-primary)" }}
                 >
-                  HIDE FINISHED BOOKS
+                  Hide finished books
                 </span>
               </button>
             </div>
@@ -1410,10 +1409,10 @@ export default function LibraryPage() {
               <section className="mb-7 hidden lg:block">
                 <div className="mb-2.5 flex items-center justify-between">
                   <h2
-                    className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-                    style={{ color: "var(--text-secondary)" }}
+                    className="eyebrow "
+                    
                   >
-                    CONTINUE READING // RECENT SESSIONS
+                    Continue reading
                   </h2>
                 </div>
                 <div className="grid grid-cols-3 gap-3">
@@ -1464,10 +1463,10 @@ export default function LibraryPage() {
                             {book.title}
                           </p>
                           <p
-                            className="mt-0.5 font-mono text-[10px] uppercase tracking-wider"
+                            className="mt-0.5 font-sans text-xs "
                             style={{ color: "var(--text-secondary)" }}
                           >
-                            P.{book.last_page}/{book.total_pages} · {pct}%
+                            Page {book.last_page} of {book.total_pages} · {pct}%
                           </p>
                           <div
                             className="mt-1.5 h-1 w-full overflow-hidden"
@@ -1495,7 +1494,7 @@ export default function LibraryPage() {
               style={{ borderColor: "var(--border-subtle)" }}
             >
               <span
-                className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] sm:tracking-[0.18em]"
+                className="font-sans text-xs font-semibold sm:"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {activeScopeTitle}
@@ -1503,10 +1502,10 @@ export default function LibraryPage() {
 
               <div className="flex items-center gap-2">
                 <span
-                  className="hidden font-mono text-[10px] uppercase tracking-wider sm:inline"
+                  className="hidden font-sans text-xs sm:inline"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  SORT
+                  Sort by
                 </span>
                 <div
                   className="flex min-h-[36px] items-center gap-1.5 rounded-sm border px-2.5 py-1.5 sm:min-h-0"
@@ -1521,7 +1520,7 @@ export default function LibraryPage() {
                     value={sortMode}
                     onChange={(e) => setSortMode(e.target.value as SortMode)}
                     aria-label="Sort books"
-                    className="bg-transparent font-mono text-xs font-medium outline-none sm:text-[11px]"
+                    className="bg-transparent font-sans text-xs font-medium outline-none sm:text-xs"
                     style={{ color: "var(--text-primary)" }}
                   >
                     <option value="recent_opened">Recently Opened</option>
@@ -1537,10 +1536,10 @@ export default function LibraryPage() {
               visibleFolders.length > 0 && (
                 <section className="mb-6 sm:mb-7">
                   <h2
-                    className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-                    style={{ color: "var(--text-secondary)" }}
+                    className="eyebrow mb-3 "
+                    
                   >
-                    {isSearching ? "MATCHING FOLDERS" : "SUBDIRECTORIES"}
+                    {isSearching ? "Matching folders" : "Subfolders"}
                   </h2>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                     {visibleFolders.map((folder) => (
@@ -1599,14 +1598,14 @@ export default function LibraryPage() {
                 visibleFolders.length > 0
               ) && (
                 <div
-                  className="flex flex-col items-center justify-center rounded-sm border border-dashed px-6 py-14 text-center sm:py-16"
+                  className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-14 text-center sm:py-16"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-subtle)",
                   }}
                 >
                   <div
-                    className="mb-4 flex h-12 w-12 items-center justify-center rounded-sm"
+                    className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl"
                     style={{
                       backgroundColor: "var(--accent-soft)",
                       color: "var(--accent)",
@@ -1614,27 +1613,27 @@ export default function LibraryPage() {
                   >
                     <BookOpen className="h-6 w-6" />
                   </div>
-                  <h3 className="font-serif text-lg font-bold">
+                  <h3 className="font-serif text-lg font-semibold">
                     {isSearching
-                      ? "No matching volumes found."
+                      ? "No matching books found."
                       : currentFolderId
-                        ? "This directory is empty."
+                        ? "This folder is empty."
                         : scopeFilter === "unfiled"
-                          ? "No unfiled volumes."
+                          ? "No unfiled books."
                           : statusFilter !== "all" || hideCompleted
-                            ? "No volumes match this filter."
-                            : "Your archive is ready."}
+                            ? "No books match this filter."
+                            : "Your library is ready."}
                   </h3>
                   <p
-                    className="mt-1.5 max-w-sm font-mono text-xs"
+                    className="mt-1.5 max-w-sm font-sans text-xs"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     {isSearching ||
                     scopeFilter === "unfiled" ||
                     statusFilter !== "all" ||
                     hideCompleted
-                      ? "Try another title keyword or reset active filters."
-                      : "Upload a PDF volume to start reading, or create a folder shelf."}
+                      ? "Try a different search or clear your filters."
+                      : "Upload a PDF to start reading, or create a folder to organise your books."}
                   </p>
                   {!isSearching &&
                     scopeFilter !== "unfiled" &&
@@ -1644,7 +1643,7 @@ export default function LibraryPage() {
                         <button
                           type="button"
                           onClick={() => setUploadOpen(true)}
-                          className="inline-flex min-h-[40px] items-center gap-2 rounded-sm px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider"
+                          className="inline-flex min-h-[40px] items-center gap-2 rounded-sm px-4 py-2 font-sans text-sm font-semibold "
                           style={{
                             backgroundColor: "var(--accent)",
                             color: "var(--accent-contrast)",
@@ -1656,7 +1655,7 @@ export default function LibraryPage() {
                         <button
                           type="button"
                           onClick={openCreateFolder}
-                          className="inline-flex min-h-[40px] items-center gap-2 rounded-sm border px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider"
+                          className="inline-flex min-h-[40px] items-center gap-2 rounded-sm border px-4 py-2 font-sans text-sm font-semibold "
                           style={{
                             borderColor: "var(--border-subtle)",
                             color: "var(--text-primary)",
@@ -1691,28 +1690,28 @@ export default function LibraryPage() {
       {/* Create / Edit Folder Modal */}
       {folderModalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
           onClick={() => !savingFolder && setFolderModalMode(null)}
         >
           <form
             onSubmit={handleSaveFolder}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-sm border p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl border p-6 shadow-2xl"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="mb-4 font-serif text-lg font-bold">
+            <h2 className="mb-4 font-serif text-lg font-semibold">
               {folderModalMode === "create"
-                ? "New Directory Folder"
+                ? "New folder"
                 : "Edit Folder"}
             </h2>
             <label
-              className="mb-1.5 block font-mono text-[10px] font-semibold uppercase tracking-wider"
+              className="mb-1.5 block text-sm font-medium"
               style={{ color: "var(--text-secondary)" }}
             >
-              Folder Name
+              Folder name
             </label>
             <input
               type="text"
@@ -1721,7 +1720,7 @@ export default function LibraryPage() {
               value={folderNameInput}
               onChange={(e) => setFolderNameInput(e.target.value)}
               placeholder="e.g. Computer Science"
-              className="w-full rounded-sm border px-3 py-2 text-base outline-none focus:ring-1 sm:text-sm"
+              className="w-full rounded-lg border px-3 py-2.5 text-base outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] sm:text-sm"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-subtle)",
@@ -1730,10 +1729,10 @@ export default function LibraryPage() {
             />
 
             <label
-              className="mb-2 mt-4 block font-mono text-[10px] font-semibold uppercase tracking-wider"
+              className="mb-2 mt-4 block text-sm font-medium"
               style={{ color: "var(--text-secondary)" }}
             >
-              Tag Color
+              Color
             </label>
             <div className="flex items-center gap-3">
               {FOLDER_COLORS.map((hex) => (
@@ -1758,7 +1757,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={savingFolder}
                 onClick={() => setFolderModalMode(null)}
-                className="min-h-[40px] rounded-sm border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider sm:min-h-0"
+                className="min-h-[40px] rounded-sm border px-3.5 py-2 font-sans text-sm sm:min-h-0"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -1769,7 +1768,7 @@ export default function LibraryPage() {
               <button
                 type="submit"
                 disabled={savingFolder || !folderNameInput.trim()}
-                className="min-h-[40px] rounded-sm px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-50 sm:min-h-0"
+                className="min-h-[40px] rounded-sm px-4 py-2 font-sans text-sm font-semibold disabled:opacity-50 sm:min-h-0"
                 style={{
                   backgroundColor: "var(--accent)",
                   color: "var(--accent-contrast)",
@@ -1785,26 +1784,26 @@ export default function LibraryPage() {
       {/* Rename Book Modal */}
       {renamingBook && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
           onClick={() => !savingBook && setRenamingBook(null)}
         >
           <form
             onSubmit={handleRenameBook}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-sm border p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl border p-6 shadow-2xl"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="mb-4 font-serif text-lg font-bold">Rename Volume</h2>
+            <h2 className="mb-4 font-serif text-lg font-semibold">Rename book</h2>
             <input
               type="text"
               autoFocus
               required
               value={bookTitleInput}
               onChange={(e) => setBookTitleInput(e.target.value)}
-              className="w-full rounded-sm border px-3 py-2 text-base outline-none focus:ring-1 sm:text-sm"
+              className="w-full rounded-lg border px-3 py-2.5 text-base outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] sm:text-sm"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-subtle)",
@@ -1816,7 +1815,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={savingBook}
                 onClick={() => setRenamingBook(null)}
-                className="min-h-[40px] rounded-sm border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider sm:min-h-0"
+                className="min-h-[40px] rounded-sm border px-3.5 py-2 font-sans text-sm sm:min-h-0"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -1827,7 +1826,7 @@ export default function LibraryPage() {
               <button
                 type="submit"
                 disabled={savingBook || !bookTitleInput.trim()}
-                className="min-h-[40px] rounded-sm px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-50 sm:min-h-0"
+                className="min-h-[40px] rounded-sm px-4 py-2 font-sans text-sm font-semibold disabled:opacity-50 sm:min-h-0"
                 style={{
                   backgroundColor: "var(--accent)",
                   color: "var(--accent-contrast)",
@@ -1843,21 +1842,21 @@ export default function LibraryPage() {
       {/* Move Book Modal */}
       {movingBook && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
           onClick={() => !savingBook && setMovingBook(null)}
         >
           <form
             onSubmit={handleMoveBook}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-sm border p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl border p-6 shadow-2xl"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="mb-1 font-serif text-lg font-bold">Move Volume</h2>
+            <h2 className="mb-1 font-serif text-lg font-semibold">Move book</h2>
             <p
-              className="mb-4 truncate font-mono text-xs"
+              className="mb-4 truncate font-sans text-xs"
               style={{ color: "var(--text-secondary)" }}
             >
               {movingBook.title}
@@ -1865,7 +1864,7 @@ export default function LibraryPage() {
             <select
               value={moveTargetFolderId}
               onChange={(e) => setMoveTargetFolderId(e.target.value)}
-              className="w-full rounded-sm border px-3 py-2 font-mono text-base outline-none sm:text-xs"
+              className="w-full rounded-lg border px-3 py-2.5 font-sans text-base outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] sm:text-sm"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-subtle)",
@@ -1884,7 +1883,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={savingBook}
                 onClick={() => setMovingBook(null)}
-                className="min-h-[40px] rounded-sm border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider sm:min-h-0"
+                className="min-h-[40px] rounded-sm border px-3.5 py-2 font-sans text-sm sm:min-h-0"
                 style={{
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
@@ -1895,7 +1894,7 @@ export default function LibraryPage() {
               <button
                 type="submit"
                 disabled={savingBook}
-                className="min-h-[40px] rounded-sm px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider disabled:opacity-50 sm:min-h-0"
+                className="min-h-[40px] rounded-sm px-4 py-2 font-sans text-sm font-semibold disabled:opacity-50 sm:min-h-0"
                 style={{
                   backgroundColor: "var(--accent)",
                   color: "var(--accent-contrast)",

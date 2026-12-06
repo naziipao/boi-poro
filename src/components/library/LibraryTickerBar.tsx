@@ -87,7 +87,7 @@ export function LibraryTickerBar({
 
   const safeIndex = ticker.activeIndex < books.length ? ticker.activeIndex : 0;
   const currentBook = books[safeIndex];
-  const badgeLabel = folderName ? folderName : "IN LIBRARY";
+  const badgeLabel = folderName ? folderName : "Library";
 
   const handleOpenCurrent = () => {
     if (!currentBook) return;
@@ -103,14 +103,14 @@ export function LibraryTickerBar({
       <div
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
-        className="mx-auto flex h-9 max-w-7xl items-center justify-between gap-3 rounded-sm border px-3 transition-colors"
+        className="mx-auto flex h-10 max-w-7xl items-center justify-between gap-3 rounded-xl border px-3.5 transition-colors"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
         {/* Left: Amber Dot + Monospace Scope + Vertical Slide-Up Title */}
-        <div className="flex min-w-0 flex-1 items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
+        <div className="flex min-w-0 flex-1 items-center gap-2 font-sans text-xs ">
           <span className="relative flex h-2 w-2 shrink-0">
             <span
               className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60"
@@ -133,7 +133,7 @@ export function LibraryTickerBar({
             className="shrink-0"
             style={{ color: "var(--text-secondary)" }}
           >
-            //
+            ·
           </span>
 
           {/* Slide-Up Viewport */}
@@ -142,7 +142,7 @@ export function LibraryTickerBar({
               <div
                 key={`exit-${ticker.transitionKey}-${ticker.exitingBook.id}`}
                 aria-hidden="true"
-                className="ticker-item-exit pointer-events-none absolute inset-0 flex items-center font-mono text-[11px] font-semibold uppercase tracking-wider"
+                className="ticker-item-exit pointer-events-none absolute inset-0 flex items-center font-sans text-xs font-semibold "
                 style={{ color: "var(--text-primary)" }}
               >
                 <span className="truncate">{ticker.exitingBook.title}</span>
@@ -158,7 +158,7 @@ export function LibraryTickerBar({
                 ticker.transitionKey > 0 && books.length > 1
                   ? "ticker-item-enter"
                   : ""
-              } absolute inset-0 flex w-full items-center text-left font-mono text-[11px] font-semibold uppercase tracking-wider transition-opacity hover:opacity-80`}
+              } absolute inset-0 flex w-full items-center text-left font-sans text-xs font-semibold transition-opacity hover:opacity-80`}
               style={{ color: "var(--text-primary)" }}
             >
               <span className="truncate">{currentBook.title}</span>
@@ -168,13 +168,12 @@ export function LibraryTickerBar({
 
         {/* Right: Archive Counter */}
         <span
-          className="shrink-0 font-mono text-[11px] uppercase tabular-nums tracking-wider"
+          className="shrink-0 font-sans text-xs tabular-nums "
           style={{ color: "var(--text-secondary)" }}
         >
-          INDEX:{" "}
+          Book{" "}
           <strong style={{ color: "var(--text-primary)" }}>
-            {String(safeIndex + 1).padStart(2, "0")}/
-            {String(books.length).padStart(2, "0")}
+            {safeIndex + 1} of {books.length}
           </strong>
         </span>
       </div>

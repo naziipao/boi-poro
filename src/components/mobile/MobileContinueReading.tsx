@@ -15,10 +15,10 @@ export function MobileContinueReading({ books }: MobileContinueReadingProps) {
     <section className="mb-6 lg:hidden">
       <div className="mb-2 flex items-center justify-between">
         <h2
-          className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em]"
-          style={{ color: "var(--text-secondary)" }}
+          className="eyebrow "
+          
         >
-          CONTINUE READING // RECENT SESSIONS
+          Continue reading
         </h2>
       </div>
 
@@ -72,10 +72,10 @@ export function MobileContinueReading({ books }: MobileContinueReadingProps) {
                   {book.title}
                 </p>
                 <p
-                  className="mt-0.5 font-mono text-[11px] uppercase tracking-wider"
+                  className="mt-0.5 font-sans text-xs "
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  P.{book.last_page}/{book.total_pages} · {pct}%
+                  Page {book.last_page} of {book.total_pages} · {pct}%
                 </p>
                 <div
                   className="mt-1.5 h-1.5 w-full overflow-hidden"
