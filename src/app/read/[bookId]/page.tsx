@@ -2663,7 +2663,7 @@ export default function ReaderPage() {
             title="Chapters, Bookmarks & Notes"
           >
             <ListTree className="h-4 w-4 shrink-0" />
-            <span className="hidden md:inline">Contents</span>
+            <span className="hidden xl:inline">Contents</span>
           </button>
 
           {/* 1-Tap Quick Bookmark Toggle for Current Page */}
@@ -3062,7 +3062,7 @@ export default function ReaderPage() {
         <div className="order-2 flex shrink-0 items-center gap-1.5 lg:order-3">
           {book && (
             <div
-              className="hidden xl:inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium"
               style={{
                 backgroundColor: "var(--bg-elevated)",
                 borderColor: "var(--border-subtle)",
@@ -3085,7 +3085,7 @@ export default function ReaderPage() {
                       : "bg-red-500"
                 }`}
               />
-              <span>
+              <span className="md:hidden xl:inline">
                 {syncStatus === "live"
                   ? "Live"
                   : syncStatus === "connecting"
