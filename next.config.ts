@@ -25,6 +25,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Proves to Android that the installed app owns this site, so it opens full screen with no address bar
+        source: "/.well-known/assetlinks.json",
+        headers: [
+          { key: "Content-Type", value: "application/json" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+          { key: "Access-Control-Allow-Origin", value: "*" },
+        ],
+      },
+      {
         // The URL carries the pdf.js version (?v=...), so this 1.2 MB file is safe to cache for a year
         source: "/pdf.:file(worker|renderer).min.mjs",
         headers: [
