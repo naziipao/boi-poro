@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.vercel.boipori.twa",
+    "sha256_cert_fingerprints": ["F7:92:73:99:10:84:89:C8:2E:29:0A:68:AD:05:5F:22:C8:BB:6B:2D:D8:06:C3:C5:30:3C:79:75:B4:C7:10:56"]
+  }
+}]
