@@ -264,11 +264,17 @@ export default function LibraryPage() {
       setIsAdmin(getStoredIsAdmin(session.user.id) === true);
 
       // Coming back from the Google Drive connection screen
-      const driveResult = new URLSearchParams(window.location.search).get("drive");
+      const query = new URLSearchParams(window.location.search);
+      const driveResult = query.get("drive");
+      const driveReason = query.get("reason");
       if (driveResult) {
         window.history.replaceState(null, "", window.location.pathname);
         if (driveResult === "connected") setDriveNotice("Google Drive connected. Uploads and reading are ready.");
-        else setBannerError("Could not connect Google Drive. Try 'Connect Drive' again.");
+        else {
+          setBannerError(
+            `Could not connect Google Drive${driveReason ? `: ${driveReason}` : ""}. Try 'Connect Drive' again.`
+          );
+        }
       }
 
       try {
