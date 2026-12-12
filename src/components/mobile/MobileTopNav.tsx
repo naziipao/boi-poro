@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LogOut, Palette } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
+import { AdminBadge } from "@/components/ui/AdminBadge";
 import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 
 interface MobileTopNavProps {
@@ -17,6 +18,7 @@ interface MobileTopNavProps {
   onCreateFolder: () => void;
   onUpload: () => void;
   onSignOut: () => void;
+  isAdmin?: boolean;
 }
 
 export function MobileTopNav({
@@ -31,6 +33,7 @@ export function MobileTopNav({
   onCreateFolder,
   onUpload,
   onSignOut,
+  isAdmin = false,
 }: MobileTopNavProps) {
   const [themeOpen, setThemeOpen] = useState(false);
   const themePopoverRef = useRef<HTMLDivElement>(null);
@@ -76,8 +79,9 @@ export function MobileTopNav({
         >
           <Logo size={36} className="shrink-0 drop-shadow-sm" />
           <div className="min-w-0">
-            <span className="block truncate font-serif text-lg font-semibold leading-none tracking-tight">
-              Boi Pori
+            <span className="flex items-center gap-1.5 font-serif text-lg font-semibold leading-none tracking-tight">
+              <span className="truncate">Boi Pori</span>
+              {isAdmin && <AdminBadge className="shrink-0" />}
             </span>
             <span
               className="mt-1 block truncate font-sans text-xs "
@@ -218,6 +222,7 @@ export function MobileTopNav({
             )}
           </button>
 
+          {isAdmin && (<>
           <span
             className="mx-1 h-3.5 w-px shrink-0"
             style={{ backgroundColor: "var(--border-subtle)" }}
@@ -240,6 +245,7 @@ export function MobileTopNav({
           >
             + Upload
           </button>
+          </>)}
         </div>
       </nav>
     </header>

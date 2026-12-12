@@ -31,10 +31,11 @@ export interface Book {
   drive_file_id: string;
   file_size: number;
   total_pages: number;
+  /** This person's own progress (filled in from reading_progress, not stored on the book) */
   last_page: number;
   cover_data_url: string | null;
   created_at: string;
-  last_opened_at: string;
+  last_opened_at: string | null;
 }
 
 export interface Bookmark {

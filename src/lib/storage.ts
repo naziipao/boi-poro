@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { cachePdf, getCachedPdf, removeCachedPdf } from "./offlineCache";
+import { getStoredIsAdmin } from "./roles";
 
 const TOKEN_STORAGE_KEY = "boi_pori_drive_token";
 const APP_FOLDER_NAME = "Boi Pori Books";
@@ -288,6 +289,47 @@ export async function uploadPdfToDrive(
 }
 
 /**
+ * Admins fetch straight from their own Drive. Readers ask the server, which fetches the
+ * file with the library owner's Drive connection (readers never need a Google login).
+ */
+async function fetchPdfResponse(driveFileId: string): Promise<Response> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) throw new DriveAuthError("Not signed in.");
+
+  if (getStoredIsAdmin(session.user.id) === true) {
+    const accessToken = await getValidDriveToken();
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (res.status === 401) {
+      clearCachedDriveToken();
+      throw new DriveAuthError();
+    }
+    if (!res.ok) {
+      throw new Error(`Could not download PDF from Google Drive (${res.status}).`);
+    }
+    return res;
+  }
+
+  const res = await fetch(`/api/drive/file?id=${encodeURIComponent(driveFileId)}`, {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  if (res.status === 503) {
+    throw new Error("The library is temporarily unavailable. Please try again a little later.");
+  }
+  if (res.status === 404) {
+    throw new Error("This book is no longer available.");
+  }
+  if (!res.ok) {
+    throw new Error(`Could not download this book (${res.status}).`);
+  }
+  return res;
+}
+
+/**
  * Downloads a PDF from IndexedDB cache if available, otherwise fetches from
  * Google Drive and caches it locally.
  */
@@ -308,24 +350,11 @@ export async function downloadPdfFromDrive(
     );
   }
 
-  const accessToken = await getValidDriveToken();
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }
+  const res = await fetchPdfResponse(driveFileId);
+
+  const contentLength = Number(
+    res.headers.get("content-length") ?? res.headers.get("x-file-size") ?? 0
   );
-
-  if (res.status === 401) {
-    clearCachedDriveToken();
-    throw new DriveAuthError();
-  }
-
-  if (!res.ok) {
-    throw new Error(`Could not download PDF from Google Drive (${res.status}).`);
-  }
-
-  const contentLength = Number(res.headers.get("content-length") ?? 0);
 
   let buffer: ArrayBuffer;
   if (res.body && contentLength > 0 && onProgress) {

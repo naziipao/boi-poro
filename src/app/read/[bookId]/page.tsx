@@ -48,6 +48,9 @@ import {
   type StrokePoint,
 } from "@/lib/supabase";
 import { DriveAuthError, downloadPdfFromDrive } from "@/lib/storage";
+import { loadProgress, saveProgress } from "@/lib/readingProgress";
+import { getStoredIsAdmin } from "@/lib/roles";
+import { startDriveConnect } from "@/lib/driveConnect";
 import { getSessionOrStored } from "@/lib/offlineAuth";
 import { replayQueue } from "@/lib/offlineQueue";
 import { rememberOpenedBook } from "@/lib/offlineBooks";
@@ -1228,7 +1231,13 @@ export default function ReaderPage() {
           throw new Error("Book not found in your library.");
         }
 
-        const loadedBook = bookRow;
+        // Where this person stopped (each reader has their own place in every book)
+        const myProgress = (await loadProgress(session.user.id)).get(bookId);
+        const loadedBook: Book = {
+          ...bookRow,
+          last_page: myProgress?.last_page ?? 1,
+          last_opened_at: myProgress?.last_opened_at ?? null,
+        };
         if (cancelled) return;
 
         setBook(loadedBook);
@@ -1258,7 +1267,7 @@ export default function ReaderPage() {
           new Set([Math.max(1, startPage - 1), startPage, startPage + 1])
         );
 
-        setStatusText("Downloading PDF from Google Drive... 0%");
+        setStatusText("Opening book... 0%");
         const buffer = await downloadPdfFromDrive(
           loadedBook.drive_file_id,
           (pct) => {
@@ -1302,13 +1311,11 @@ export default function ReaderPage() {
         // Keep this reader page on the device too, so the book also opens with no connection
         rememberOpenedBook(loadedBook.id);
 
-        await supabase
-          .from("books")
-          .update({ last_opened_at: new Date().toISOString() })
-          .eq("id", loadedBook.id);
+        void saveProgress(session.user.id, loadedBook.id, loadedBook.last_page);
       } catch (err) {
         if (!cancelled) {
-          if (err instanceof DriveAuthError) {
+          // Only the admin can reconnect Google Drive; readers never need it
+          if (err instanceof DriveAuthError && getStoredIsAdmin(session.user.id) === true) {
             setNeedsReconnect(true);
           }
           setError(
@@ -1646,18 +1653,11 @@ export default function ReaderPage() {
     setPageInput(String(currentPage));
 
     const timer = setTimeout(() => {
-      supabase
-        .from("books")
-        .update({
-          last_page: currentPage,
-          last_opened_at: new Date().toISOString(),
-        })
-        .eq("id", book.id)
-        .then(() => {});
+      if (userId) void saveProgress(userId, book.id, currentPage);
     }, 900);
 
     return () => clearTimeout(timer);
-  }, [currentPage, book, pdfDoc]);
+  }, [currentPage, book, pdfDoc, userId]);
 
   const jumpToPage = useCallback(
     (target: number) => {
@@ -2646,15 +2646,13 @@ export default function ReaderPage() {
     isPanningRef.current = false;
   };
 
+  // Admin only; readers never see the reconnect button because they never need Google
   const handleReconnectDrive = async () => {
-    await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/read/${bookId}`,
-        scopes: "https://www.googleapis.com/auth/drive.file",
-        queryParams: { access_type: "offline", prompt: "consent" },
-      },
-    });
+    try {
+      await startDriveConnect();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start the Google Drive connection.");
+    }
   };
 
   const primaryTools: {

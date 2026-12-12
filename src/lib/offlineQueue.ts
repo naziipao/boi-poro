@@ -13,6 +13,7 @@ import { getOfflineDB, type QueuedRequest } from "./offlineCache";
 const READ_TABLES = new Set([
   "books",
   "folders",
+  "reading_progress",
   "bookmarks",
   "highlights",
   "drawings",

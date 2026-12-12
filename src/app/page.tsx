@@ -19,6 +19,7 @@ import {
   Search,
   Trash2,
   Upload,
+  HardDrive,
   X,
 } from "lucide-react";
 import {
@@ -41,6 +42,10 @@ import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { FolderCard } from "@/components/library/FolderCard";
 import { BookCard } from "@/components/library/BookCard";
 import { Logo } from "@/components/ui/Logo";
+import { AdminBadge } from "@/components/ui/AdminBadge";
+import { clearStoredRole, fetchIsAdmin, getStoredIsAdmin } from "@/lib/roles";
+import { loadProgress, withProgress } from "@/lib/readingProgress";
+import { startDriveConnect } from "@/lib/driveConnect";
 import { LibraryTickerBar } from "@/components/library/LibraryTickerBar";
 import type { FolderOption } from "@/components/library/UploadModal";
 import {
@@ -123,6 +128,9 @@ export default function LibraryPage() {
 
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>("");
+  // Admins manage the library; everyone else reads it. Starts from what this device last knew.
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [driveNotice, setDriveNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
@@ -201,7 +209,7 @@ export default function LibraryPage() {
     }
   }, []);
 
-  const loadLibrary = useCallback(async () => {
+  const loadLibrary = useCallback(async (uid: string) => {
     const booksQuery = supabase
       .from("books")
       .select(BOOK_LIST_COLUMNS)
@@ -231,6 +239,9 @@ export default function LibraryPage() {
       }));
     }
 
+    // Reading progress belongs to each person, not to the shared book
+    loaded = withProgress(loaded, await loadProgress(uid));
+
     setFolders((foldersRes.data ?? []) as Folder[]);
     setBooks(loaded);
     if (!coversIncluded) void hydrateCovers(loaded);
@@ -250,13 +261,25 @@ export default function LibraryPage() {
       if (!active) return;
       setUserId(session.user.id);
       setUserEmail(session.user.email ?? "");
+      setIsAdmin(getStoredIsAdmin(session.user.id) === true);
+
+      // Coming back from the Google Drive connection screen
+      const driveResult = new URLSearchParams(window.location.search).get("drive");
+      if (driveResult) {
+        window.history.replaceState(null, "", window.location.pathname);
+        if (driveResult === "connected") setDriveNotice("Google Drive connected. Uploads and reading are ready.");
+        else setBannerError("Could not connect Google Drive. Try 'Connect Drive' again.");
+      }
 
       try {
+        const admin = await fetchIsAdmin(session.user.id);
+        if (!active) return;
+        setIsAdmin(admin);
         // Offline there is nothing to sync; the library opens from the saved copy
         if (navigator.onLine !== false) {
           await syncDriveTokensFromSession(session);
         }
-        await loadLibrary();
+        await loadLibrary(session.user.id);
       } catch (err) {
         if (active) {
           setBannerError(getErrorMessage(err, "Failed to load library."));
@@ -507,19 +530,18 @@ export default function LibraryPage() {
       .slice(0, 3);
   }, [books]);
 
+  // Admin only: links the library's Google Drive again (readers never need Google)
   const handleReconnectDrive = async () => {
-    await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/`,
-        scopes: "https://www.googleapis.com/auth/drive.file",
-        queryParams: { access_type: "offline", prompt: "consent" },
-      },
-    });
+    try {
+      await startDriveConnect();
+    } catch (err) {
+      setBannerError(getErrorMessage(err, "Could not start the Google Drive connection."));
+    }
   };
 
   const handleSignOut = async () => {
     clearCachedDriveToken();
+    clearStoredRole();
     await supabase.auth.signOut();
     // Don't leave this account's book list and notes readable for the next person
     await clearOfflineUserData();
@@ -607,7 +629,7 @@ export default function LibraryPage() {
       if (currentFolderId === folder.id) {
         setCurrentFolderId(folder.parent_id ?? null);
       }
-      await loadLibrary();
+      if (userId) await loadLibrary(userId);
     } catch (err) {
       setBannerError(getErrorMessage(err, "Could not delete folder."));
     }
@@ -794,6 +816,7 @@ export default function LibraryPage() {
         onCreateFolder={openCreateFolder}
         onUpload={() => setUploadOpen(true)}
         onSignOut={handleSignOut}
+        isAdmin={isAdmin}
       />
 
       {/* Desktop Editorial Top Bar (lg+) */}
@@ -814,8 +837,9 @@ export default function LibraryPage() {
           >
             <Logo size={36} className="shrink-0 drop-shadow-sm" />
             <div>
-              <span className="block font-serif text-lg font-semibold leading-none tracking-tight">
+              <span className="flex items-center gap-2 font-serif text-lg font-semibold leading-none tracking-tight">
                 Boi Pori
+                {isAdmin && <AdminBadge />}
               </span>
               <span
                 className="mt-1 block font-sans text-xs "
@@ -880,22 +904,26 @@ export default function LibraryPage() {
             >
               Unfiled
             </button>
-            <button
-              type="button"
-              onClick={openCreateFolder}
-              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              + Folder
-            </button>
-            <button
-              type="button"
-              onClick={() => setUploadOpen(true)}
-              className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              + Upload
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={openCreateFolder}
+                  className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  + Folder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadOpen(true)}
+                  className="rounded-full px-3 py-1.5 font-sans text-sm font-medium transition-colors hover:bg-[var(--bg-elevated)]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  + Upload
+                </button>
+              </>
+            )}
           </nav>
 
           {/* Right Status + Theme + Sign Out */}
@@ -943,7 +971,9 @@ export default function LibraryPage() {
           >
             {currentFolder
               ? breadcrumbs.map((b) => b.name).join(" / ")
-              : "Your personal library"}
+              : isAdmin
+                ? "Library admin"
+                : "Your reading library"}
           </p>
 
           <div className="mt-1.5 flex flex-col justify-between gap-3.5 sm:mt-2 lg:flex-row lg:items-end lg:gap-4">
@@ -958,10 +988,26 @@ export default function LibraryPage() {
                 className="font-sans text-xs sm:text-xs"
                 style={{ color: "var(--text-secondary)" }}
               >
-                Showing {visibleBooks.length} of {books.length} books · synced with Drive
+                Showing {visibleBooks.length} of {books.length} books
+                {isAdmin ? " · synced with Drive" : ""}
               </span>
 
+              {isAdmin && (
               <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                <button
+                  type="button"
+                  onClick={handleReconnectDrive}
+                  className="col-span-2 inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 font-sans text-sm font-semibold transition-colors hover:opacity-85 sm:col-span-1 sm:min-h-0"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <HardDrive className="h-3.5 w-3.5" />
+                  Connect Drive
+                </button>
+
                 <button
                   type="button"
                   onClick={openCreateFolder}
@@ -989,6 +1035,7 @@ export default function LibraryPage() {
                   Upload PDF
                 </button>
               </div>
+              )}
             </div>
           </div>
         </div>
@@ -1063,12 +1110,28 @@ export default function LibraryPage() {
 
       {/* Main Content Area */}
       <main className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
+        {driveNotice && (
+          <div
+            role="status"
+            className="mb-5 flex items-center justify-between gap-2 rounded-sm border px-4 py-3 font-sans text-xs"
+            style={{
+              borderColor: "color-mix(in srgb, var(--accent) 40%, transparent)",
+              backgroundColor: "color-mix(in srgb, var(--accent) 10%, transparent)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <span>{driveNotice}</span>
+            <button type="button" onClick={() => setDriveNotice(null)} aria-label="Dismiss">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         {/* Error Banner */}
         {bannerError && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-red-500/40 bg-red-500/10 px-4 py-3 font-sans text-xs text-red-500">
             <span>{bannerError}</span>
             <div className="flex items-center gap-2">
-              {bannerError.toLowerCase().includes("drive") && (
+              {isAdmin && bannerError.toLowerCase().includes("drive") && (
                 <button
                   type="button"
                   onClick={handleReconnectDrive}
@@ -1156,6 +1219,7 @@ export default function LibraryPage() {
 
         {/* Dedicated Mobile Horizontal Shelves & Collapsible Status Filters (< lg) */}
         <MobileFilterDrawer
+          isAdmin={isAdmin}
           totalBooksCount={books.length}
           unfiledCount={unfiledCount}
           currentFolder={currentFolder}
@@ -1201,14 +1265,16 @@ export default function LibraryPage() {
                 >
                   {currentFolder ? "Subfolders" : "Folders"}
                 </span>
-                <button
-                  type="button"
-                  onClick={openCreateFolder}
-                  className="font-sans text-xs transition-opacity hover:opacity-75"
-                  style={{ color: "var(--accent)" }}
-                >
-                  + New
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={openCreateFolder}
+                    className="font-sans text-xs transition-opacity hover:opacity-75"
+                    style={{ color: "var(--accent)" }}
+                  >
+                    + New
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">
@@ -1324,8 +1390,8 @@ export default function LibraryPage() {
                         </span>
                       </button>
 
-                      {/* Small folder quick-edit trigger */}
-                      <button
+                      {/* Small folder quick-edit trigger (admin only) */}
+                      {isAdmin && (<button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1342,9 +1408,9 @@ export default function LibraryPage() {
                         }}
                       >
                         <MoreHorizontal className="h-2.5 w-2.5" />
-                      </button>
+                      </button>)}
 
-                      {menuOpen && (
+                      {isAdmin && menuOpen && (
                         <div
                           role="menu"
                           onClick={(e) => e.stopPropagation()}
@@ -1647,6 +1713,7 @@ export default function LibraryPage() {
                         onOpen={onOpenFolder}
                         onEdit={onEditFolder}
                         onDelete={onDeleteFolder}
+                        isAdmin={isAdmin}
                       />
                     ))}
                   </div>
@@ -1672,6 +1739,7 @@ export default function LibraryPage() {
                       onRename={onRenameBook}
                       onMove={onMoveBook}
                       onDelete={onDeleteBook}
+                      isAdmin={isAdmin}
                     />
                   ))}
                 </div>
@@ -1717,9 +1785,12 @@ export default function LibraryPage() {
                     statusFilter !== "all" ||
                     hideCompleted
                       ? "Try a different search or clear your filters."
-                      : "Upload a PDF to start reading, or create a folder to organise your books."}
+                      : isAdmin
+                        ? "Upload a PDF to start reading, or create a folder to organise your books."
+                        : "No books have been added yet. Check back soon."}
                   </p>
-                  {!isSearching &&
+                  {isAdmin &&
+                    !isSearching &&
                     scopeFilter !== "unfiled" &&
                     statusFilter === "all" &&
                     !hideCompleted && (
@@ -1758,14 +1829,17 @@ export default function LibraryPage() {
       </main>
 
       {/* Upload PDF Modal */}
-      {uploadOpen && userId && (
+      {isAdmin && uploadOpen && userId && (
         <UploadModal
           userId={userId}
           currentFolderId={currentFolderId}
           folderOptions={folderOptions}
           onClose={() => setUploadOpen(false)}
           onUploaded={(newBooks) => {
-            setBooks((prev) => [...newBooks, ...prev]);
+            setBooks((prev) => [
+              ...newBooks.map((b) => ({ ...b, last_page: 1, last_opened_at: null })),
+              ...prev,
+            ]);
             void putCovers(
               newBooks.map((b) => ({ id: b.id, dataUrl: b.cover_data_url ?? null }))
             );
