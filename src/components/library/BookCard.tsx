@@ -32,6 +32,8 @@ interface BookCardProps {
   onRename: (book: Book) => void;
   onMove: (book: Book) => void;
   onDelete: (book: Book) => void;
+  /** Only admins can rename, move or delete books */
+  isAdmin?: boolean;
 }
 
 function formatFileSize(bytes: number): string {
@@ -46,6 +48,7 @@ function BookCardImpl({
   onRename,
   onMove,
   onDelete,
+  isAdmin = false,
 }: BookCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -288,6 +291,7 @@ function BookCardImpl({
                 )}
                 {isSaved ? "Remove offline copy" : "Save for offline"}
               </button>
+              {isAdmin && (<>
               <button
                 type="button"
                 role="menuitem"
@@ -326,6 +330,7 @@ function BookCardImpl({
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete
               </button>
+              </>)}
             </div>
           )}
         </div>

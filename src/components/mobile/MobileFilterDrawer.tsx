@@ -33,6 +33,7 @@ interface MobileFilterDrawerProps {
   onCreateFolder: () => void;
   onEditFolder: (folder: Folder) => void;
   onDeleteFolder: (folder: Folder) => void;
+  isAdmin?: boolean;
   onChangeStatus: (status: StatusFilter) => void;
   onToggleHideCompleted: () => void;
 }
@@ -61,6 +62,7 @@ export function MobileFilterDrawer({
   onCreateFolder,
   onEditFolder,
   onDeleteFolder,
+  isAdmin = false,
   onChangeStatus,
   onToggleHideCompleted,
 }: MobileFilterDrawerProps) {
@@ -109,14 +111,16 @@ export function MobileFilterDrawer({
           >
             {currentFolder ? "Subfolders" : "Folders"}
           </span>
-          <button
-            type="button"
-            onClick={onCreateFolder}
-            className="font-sans text-xs font-semibold "
-            style={{ color: "var(--accent)" }}
-          >
-            + New
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onCreateFolder}
+              className="font-sans text-xs font-semibold "
+              style={{ color: "var(--accent)" }}
+            >
+              + New
+            </button>
+          )}
         </div>
 
         <button
@@ -254,8 +258,8 @@ export function MobileFilterDrawer({
                 </span>
               </button>
 
-              {/* Touch-Visible Folder Action Button */}
-              <button
+              {/* Touch-Visible Folder Action Button (admin only) */}
+              {isAdmin && (<button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -278,9 +282,9 @@ export function MobileFilterDrawer({
                 }}
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
-              </button>
+              </button>)}
 
-              {menuOpen && (
+              {isAdmin && menuOpen && (
                 <div
                   role="menu"
                   className="absolute right-0 top-11 z-40 w-36 overflow-hidden rounded-sm border py-1 shadow-xl"

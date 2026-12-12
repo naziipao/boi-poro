@@ -11,6 +11,8 @@ interface FolderCardProps {
   active?: boolean;
   onOpen: (folder: Folder) => void;
   onEdit: (folder: Folder) => void;
+  /** Only admins can rename or delete folders */
+  isAdmin?: boolean;
   onDelete: (folder: Folder) => void;
 }
 
@@ -22,6 +24,7 @@ function FolderCardImpl({
   onOpen,
   onEdit,
   onDelete,
+  isAdmin = false,
 }: FolderCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -101,6 +104,7 @@ function FolderCardImpl({
           {countParts.join(" · ")}
         </span>
 
+        {isAdmin && (
         <div
           ref={menuRef}
           className="relative"
@@ -160,6 +164,7 @@ function FolderCardImpl({
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );
