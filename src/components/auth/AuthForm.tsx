@@ -17,8 +17,13 @@ const inputStyle = {
   color: "var(--text-primary)",
 } as const;
 
-function friendlyError(message: string): string {
-  if (/invalid login credentials/i.test(message)) return "Wrong email or password.";
+function friendlyError(message: string, admin: boolean): string {
+  // One message for "no such account" and "wrong password" on purpose, so nobody can test which emails are registered
+  if (/invalid login credentials/i.test(message)) {
+    return admin
+      ? "Wrong email or password."
+      : "Wrong email or password. If you haven't registered yet, choose “Create an account” below.";
+  }
   if (/email not confirmed/i.test(message)) return "Please confirm your email first (check your inbox).";
   if (/already registered|already been registered/i.test(message))
     return "An account with this email already exists. Try signing in.";
@@ -97,7 +102,7 @@ export function AuthForm({ admin = false }: { admin?: boolean }) {
         return;
       }
     } catch (err) {
-      setError(friendlyError(err instanceof Error ? err.message : "Something went wrong."));
+      setError(friendlyError(err instanceof Error ? err.message : "Something went wrong.", admin));
     } finally {
       setLoading(false);
     }
